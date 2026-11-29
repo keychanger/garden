@@ -648,8 +648,8 @@ describe("updateHeaderVar", () => {
     expect(strip).not.toContain("✖");
   });
 
-  it("keeps the failing ✖ static when the failing worker is idle and a sibling is working", () => {
-    // The spinner tracks the FAILING worker, not the plot's general activity.
+  it("spins the failing plot when the failing worker is idle and a sibling is working", () => {
+    // The sibling may be the one fixing the failure: the strip shows any motion in the plot.
     vi.mocked(readRegistry).mockReturnValue({
       workers: { garden: [
         { name: "w1", sessionId: "s", task: "", prState: "failing", agentStatus: "idle" },
@@ -662,7 +662,8 @@ describe("updateHeaderVar", () => {
 
     updateHeaderVar({ state: makeState({ statusPaneId: "%0", activePlot: "imp" }) });
     const strip = vi.mocked(setPaneVar).mock.calls.find(c => c[1] === "garden_name")?.[2] ?? "";
-    expect(strip).toContain("#[fg=red,bold]● ✖ imp#[default]");
+    expect(strip).toMatch(/#\[fg=red,bold\]● [⠀-⣿] imp#\[default\]/);
+    expect(strip).not.toContain("✖");
   });
 
   it("prefers the failing spinner when a later worker in the plot is failing and working", () => {
@@ -796,10 +797,10 @@ describe("updateHeaderVar", () => {
     }
   });
 
-  it("prioritizes failing > asking > merged > working > idle across workers in a plot", () => {
+  it("prioritizes failing > asking > done > idle across workers in a plot", () => {
     vi.mocked(readRegistry).mockReturnValue({
       workers: { garden: [
-        { name: "w1", sessionId: "s", task: "", agentStatus: "working" },
+        { name: "w1", sessionId: "s", task: "", prState: "done" },
         { name: "w2", sessionId: "s", task: "", agentStatus: "asking" },
         { name: "w3", sessionId: "s", task: "", prState: "failing" },
       ]},

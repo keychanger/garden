@@ -182,7 +182,7 @@ export function updateHeaderVar(opts?: RefreshOptions): void {
 
 const PLOT_ICONS: Record<Exclude<PlotState, "idle">, string> = {
   failing: "✖",  // heavy x
-  // Same red failure signal, spinning: a failing worker being worked on.
+  // Same red failure signal, spinning: a failing plot where some worker is busy.
   "failing-working": PLOT_SPINNER_SENTINEL,
   asking:  "⚑",  // flag
   // A question is waiting, and other workers in the plot are still busy.

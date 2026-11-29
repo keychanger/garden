@@ -23,9 +23,26 @@ describe("resolvePlotStatus", () => {
       beta: [{ agentStatus: "working" }],
     }))).toBe("working");
     expect(resolvePlotStatus(plot, reg({
-      alpha: [{ agentStatus: "working" }],
+      alpha: [{ agentStatus: "idle", prState: "done" }],
       beta: [{ prState: "failing" }],
     }))).toBe("failing");
+  });
+
+  // A failure parks one worker, not the plot: the red signal stays, and the
+  // spinner says whether anything is moving — the failing worker itself being
+  // prompted back into work, or a sibling fixing it.
+  it("spins a failing plot while any worker in it is working", () => {
+    expect(resolvePlotStatus(plot, reg({
+      alpha: [{ prState: "failing", agentStatus: "working" }],
+    }))).toBe("failing-working");
+    expect(resolvePlotStatus(plot, reg({
+      alpha: [{ prState: "failing", agentStatus: "idle" }, { prState: "failing", agentStatus: "idle" }],
+      beta: [{ agentStatus: "working" }],
+    }))).toBe("failing-working");
+    expect(resolvePlotStatus(plot, reg({
+      alpha: [{ agentStatus: "working" }],
+      beta: [{ prState: "failing", agentStatus: "idle" }],
+    }))).toBe("failing-working");
   });
 
   // The plot strip is what makes a question visible without opening anything —

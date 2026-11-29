@@ -1,19 +1,13 @@
 // Aggregated status for a plot — the highest-priority worker state across
 // all projects in the plot. Drives the icon/color beside each plot name in
-// the top bar. Priority: failing-working > failing > asking(-working) > working > done > idle.
+// the top bar. Priority: failing(-working) > asking(-working) > working > done > idle.
 //
-// `asking-working` is `asking` with other work still running in the plot: the
-// same yellow flag, plus the spinner. A question parks one worker, not the
-// plot, so the strip keeps saying whether anything else is still moving. It
-// is derived after the scan rather than ranked, because it is not a state any
-// single worker has.
-//
-// `failing-working` is the same red failure signal as `failing`, animated: a
-// failed worker the operator has prompted back into work. It outranks plain
-// `failing` so the strip spins whenever ANY failing worker in the plot is
-// mid-turn — and stays static when every failing worker is parked, regardless
-// of other workers in the plot being busy. The spinner tracks the failing
-// worker, not the plot's general activity.
+// The `-working` variants keep the attention signal (red ✖ / yellow flag) and
+// add the spinner when any worker in the plot is mid-turn or in the pipeline —
+// including a failing worker itself, or a sibling fixing it. A failure or a
+// question parks one worker, not the plot, so the strip keeps saying whether
+// anything is still moving. Both are derived after the scan rather than ranked,
+// because neither is a state any single worker has.
 //
 // `working` outranks `done` because operators routinely leave finished
 // workers parked in `done` pending a manual verify pass, and the strip
@@ -28,10 +22,9 @@ import { resolveWorkerStatus } from "../commands/status.js";
 
 export type PlotState = "failing-working" | "failing" | "asking-working" | "asking" | "done" | "working" | "idle";
 
-type WorkerPlotState = Exclude<PlotState, "asking-working">;
+type WorkerPlotState = "failing" | "asking" | "working" | "done" | "idle";
 
 const PRIORITY: Record<WorkerPlotState, number> = {
-  "failing-working": 5,
   failing: 4,
   asking: 3,
   working: 2,
@@ -50,9 +43,12 @@ export function resolvePlotStatus(plot: PlotConfig, registry?: WorkerRegistry): 
       const ws = resolveWorkerStatus(entry);
       let state: WorkerPlotState;
       switch (ws) {
-        // agentStatus is read directly rather than through resolveWorkerStatus,
-        // which gives prState priority and so hides the live agent state.
-        case "failing": state = entry.agentStatus === "working" ? "failing-working" : "failing"; break;
+        case "failing":
+          state = "failing";
+          // agentStatus is read directly rather than through resolveWorkerStatus,
+          // which gives prState priority and so hides the live agent state.
+          if (entry.agentStatus === "working") anyWorking = true;
+          break;
         case "asking": state = "asking"; break;
         case "done": state = "done"; break;
         case "working":
@@ -62,16 +58,14 @@ export function resolvePlotStatus(plot: PlotConfig, registry?: WorkerRegistry): 
         case "resolving":
         case "ci-fixing":
         case "merged":
-          state = "working"; break;
+          state = "working"; anyWorking = true; break;
         default:
           state = "idle"; break;
       }
-      if (state === "working") anyWorking = true;
       if (PRIORITY[state] > PRIORITY[best]) best = state;
-      // Only the top state short-circuits: a plain `failing` must keep scanning
-      // in case a later worker is failing AND working, which outranks it.
-      if (best === "failing-working") return best;
+      if (best === "failing" && anyWorking) return "failing-working";
     }
   }
-  return best === "asking" && anyWorking ? "asking-working" : best;
+  if (anyWorking && best === "asking") return "asking-working";
+  return best;
 }
