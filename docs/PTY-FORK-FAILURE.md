@@ -45,6 +45,21 @@ doc and the code disagree, fix whichever is wrong.
   a `resumeRetry`. The watchdog relaunches it in a fresh window (never the
   poisoned pane) with backoff from one minute to ten, and alerts after an
   hour. `garden bounce` relaunches a paneless worker on demand.
+- On 11-28 (one minute after a reboot) and 11-29 (a fresh tmux server 20h44m
+  after boot, so not an early-boot effect), the resume loop launched about ten
+  workers and then failed nearly every respawn. On 11-28 one respawn kept failing
+  every minute for about 27 minutes. Across all 89 logged failures the only
+  failing command was `respawn-pane`. The placeholder `new-window` before each
+  failed respawn forked, and the throwaway server's `new-session` forked at all
+  87 captures, while its `respawn-pane` failed at 63. So resumes no longer use a
+  placeholder: they launch the agent straight in a `new-window` with the resize
+  queued in the same tmux invocation (a probe on a throwaway server: 20 of 20
+  panes read the queued size from `stty size` at once, versus 25x80 without
+  it). The watchdog's retry now tries the longest-waiting worker first. In
+  registry order, a worker that kept failing at the head of the list ended
+  every pass, and the moon, lex and wolf workers behind it waited 20 minutes
+  past due. The new-worker spawn still opens with placeholder-then-respawn and
+  falls back to a direct `new-window` when the respawn fails to fork.
 
 ## The code path
 

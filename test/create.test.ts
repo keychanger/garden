@@ -149,6 +149,7 @@ vi.mock("../src/dashboard/tmux.js", () => ({
   lockPaneMouse: vi.fn(),
   killWindowSafe: vi.fn(),
   isTmuxForkFailure: vi.fn((err: unknown) => String(err).includes("fork failed")),
+  windowNameSuppressionArgs: vi.fn((name: string) => [";", "set-option", "-t", `garden-dashboard:${name}`, "window-status-format", ""]),
 }));
 
 vi.mock("../src/dashboard/pty-failure-capture.js", () => ({
@@ -265,6 +266,8 @@ import { tryGetProject, tryResolveProvider } from "../src/config.js";
 
 const savedArgv1 = process.argv[1];
 afterAll(() => { process.argv[1] = savedArgv1; });
+
+const newWindowCalls = () => vi.mocked(tmux).mock.calls.filter((args) => args[0] === "new-window");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -601,7 +604,7 @@ describe("respawnWorkerWindow capability gate", () => {
     );
 
     expect(result).toBeNull();
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(newWindowCalls()).toEqual([]);
   });
 
   // validate.ts clears worktreePath once the worktree directory is gone, and
@@ -616,7 +619,7 @@ describe("respawnWorkerWindow capability gate", () => {
     );
 
     expect(result).toBeNull();
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(newWindowCalls()).toEqual([]);
   });
 
   // The attach-time resume loop calls this before keybindings, the pollers,
@@ -624,7 +627,7 @@ describe("respawnWorkerWindow capability gate", () => {
   // dashboard down with it — dead hotkeys and no review pipeline for every
   // project — over one worker whose provider token is in neither the shell nor
   // the vault. Report it as an unresumed worker (null) instead, and don't
-  // leave the placeholder window standing in for a worker that never launched.
+  // leave a window standing in for a worker that never launched.
   it("reports a failed provider launch as unresumed rather than throwing", async () => {
     const { tryResolveProvider } = await import("../src/config.js");
     vi.mocked(tryResolveProvider).mockReturnValue({
@@ -656,8 +659,8 @@ describe("respawnWorkerWindow capability gate", () => {
   it("takes the failed window down before capturing a pane fork failure", async () => {
     const { log } = await import("../src/dashboard/log.js");
     vi.mocked(tmux).mockImplementation((...args: string[]) => {
-      if (args[0] === "respawn-pane") {
-        throw new Error("tmux respawn-pane failed: respawn pane failed: fork failed: Device not configured");
+      if (args[0] === "new-window") {
+        throw new Error("tmux new-window failed: create window failed: fork failed: Device not configured");
       }
       return "";
     });
@@ -684,11 +687,51 @@ describe("respawnWorkerWindow capability gate", () => {
   });
 });
 
-// A resume whose tmux respawn fails to fork leaves the worker paneless. That
+// A resume whose window fails to fork leaves the worker paneless. That
 // failure is machine-wide and transient (2026-11-17: every resume from four
 // minutes after boot failed; six minutes later all of them launched), so the
 // worker gets a resumeRetry the watchdog acts on instead of staying missing
 // until the next dashboard rebuild.
+// respawn-pane is the only tmux command ever logged failing with "fork failed:
+// Device not configured"; the placeholder new-windows created in the same
+// bursts all forked. So a resume launches its agent with new-window directly,
+// sized in the same tmux command queue so the first paint lands in the right
+// grid.
+describe("launching a resumed worker's window", () => {
+  const project = { name: "myproject", path: "/repo/myproject" };
+  const entry = {
+    name: "bold-ash", sessionId: "session-1", task: "", workflow: "default" as const,
+    branchName: "bold-ash", worktreePath: "/wt/myproject/bold-ash",
+  };
+
+  it("runs the resume command in a new window, resized in the same tmux call, with no respawn", () => {
+    const window = respawnWorkerWindow("myproject", project, entry, { width: 120, height: 40 });
+
+    expect(window).toBe("_myproject-worker-bold-ash");
+    const calls = newWindowCalls();
+    expect(calls).toHaveLength(1);
+    const args = calls[0];
+    expect(args.slice(0, 8)).toEqual([
+      "new-window", "-d", "-t", "garden-dashboard", "-n", "_myproject-worker-bold-ash", "-c", "/wt/myproject/bold-ash",
+    ]);
+    expect(args[8]).toBe("sh");
+    expect(args[10]).toContain("--resume");
+    expect(args.join(" ")).toContain("; set-option -t garden-dashboard:_myproject-worker-bold-ash window-status-format");
+    expect(args.slice(-8)).toEqual([
+      ";", "resize-window", "-t", "garden-dashboard:_myproject-worker-bold-ash", "-x", "120", "-y", "40",
+    ]);
+    expect(vi.mocked(tmux).mock.calls.some((c) => c[0] === "respawn-pane")).toBe(false);
+    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(setPaneLabel).toHaveBeenCalledWith("%5", "bold-ash");
+  });
+
+  it("leaves the window at tmux's size when there is no pane size to match", () => {
+    respawnWorkerWindow("myproject", project, entry, null);
+
+    expect(newWindowCalls()[0]).not.toContain("resize-window");
+  });
+});
+
 describe("resuming a worker after a pane fork failure", () => {
   const project = { name: "myproject", path: "/repo/myproject" };
   const entry = {
@@ -721,8 +764,8 @@ describe("resuming a worker after a pane fork failure", () => {
     });
   });
 
-  it("leaves a worker exited with a retry when its window itself fails to fork", () => {
-    vi.mocked(newDashboardWindow).mockImplementationOnce(() => {
+  it("leaves a worker exited with a retry when its window fails to fork", () => {
+    vi.mocked(tmux).mockImplementationOnce(() => {
       throw new Error("tmux new-window failed: create window failed: fork failed: Device not configured");
     });
     const launch = resumeWorker("myproject", project, entry, null, "idle", "garden", 1_000);
@@ -742,7 +785,7 @@ describe("resuming a worker after a pane fork failure", () => {
     const launch = resumeWorker("myproject", project, { ...entry, agentStatus: "exited" }, null, "idle", "garden");
 
     expect(launch).toEqual({ window: null, forkFailed: false });
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(newWindowCalls()).toEqual([]);
     expect(updateWorkerFields).not.toHaveBeenCalled();
   });
 
@@ -805,7 +848,7 @@ describe("resuming a worker after a pane fork failure", () => {
     });
 
     expect(retryFailedResumes(59_999, "garden")).toBe(0);
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(respawnProbingForkFailure).not.toHaveBeenCalled();
   });
 
   it("the watchdog stops at the first fork failure in a pass, since the rest would fail the same way", () => {
@@ -815,11 +858,26 @@ describe("resuming a worker after a pane fork failure", () => {
     registryWith({ ...entry, ...due }, { ...entry, name: "calm-elm", ...due });
 
     expect(retryFailedResumes(60_000, "garden")).toBe(0);
-    expect(newDashboardWindow).toHaveBeenCalledTimes(1);
+    expect(respawnProbingForkFailure).toHaveBeenCalledTimes(1);
     expect(updateWorkerFields).toHaveBeenLastCalledWith("myproject", "bold-ash", {
       agentStatus: "exited",
       resumeRetry: { status: "idle", since: 0, attempts: 2, nextAt: 180_000 },
     });
+  });
+
+  it("the watchdog tries the longest-waiting worker first, so one that keeps failing cannot starve the rest", () => {
+    forkFailure();
+    vi.mocked(dashboardExists).mockReturnValue(true);
+    registryWith(
+      { ...entry, agentStatus: "exited", resumeRetry: { status: "idle", since: 0, attempts: 3, nextAt: 50_000 } },
+      { ...entry, name: "calm-elm", agentStatus: "exited", resumeRetry: { status: "idle", since: 0, attempts: 1, nextAt: 10_000 } },
+    );
+
+    expect(retryFailedResumes(60_000, "garden")).toBe(0);
+    expect(respawnProbingForkFailure).toHaveBeenCalledTimes(1);
+    expect(updateWorkerFields).toHaveBeenLastCalledWith("myproject", "calm-elm", expect.objectContaining({
+      agentStatus: "exited",
+    }));
   });
 
   it("the watchdog gives up after an hour and tells the operator how to retry", () => {
@@ -830,7 +888,7 @@ describe("resuming a worker after a pane fork failure", () => {
     });
 
     expect(retryFailedResumes(RESUME_RETRY_WINDOW_MS, "garden")).toBe(0);
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(respawnProbingForkFailure).not.toHaveBeenCalled();
     expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash", { resumeRetry: undefined });
     expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
       level: "error", project: "myproject", worker: "bold-ash",
@@ -846,7 +904,7 @@ describe("resuming a worker after a pane fork failure", () => {
     });
 
     expect(retryFailedResumes(60_000, "garden")).toBe(0);
-    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(respawnProbingForkFailure).not.toHaveBeenCalled();
     expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash", { resumeRetry: undefined });
   });
 

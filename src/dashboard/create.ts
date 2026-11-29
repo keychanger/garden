@@ -19,7 +19,7 @@ import {
   tmux, tmuxOutput, tmuxSplit, setPaneTitle, setPaneLabel, setPaneVar,
   getFirstPaneId, shellEscape, tmuxDoubleQuote, newDashboardWindow,
   getPaneSize, resizeWindow, listSessionPanes, disablePaneInput, enablePaneInput, lockPaneMouse,
-  killWindowSafe, isTmuxForkFailure,
+  killWindowSafe, isTmuxForkFailure, windowNameSuppressionArgs,
 } from "./tmux.js";
 import {
   readRegistry, updateWorkerFields, updateWorkerFieldsIf, resolveResumeAgentStatus,
@@ -1332,49 +1332,55 @@ function launchWorkerWindow(
     : buildResumeCommand(projectName, projectConfig.path, entry.sessionId, launchPlan);
   const workerWindowName = workerWin(projectName, entry.name);
 
-  // Hold the window open with a no-op placeholder, resize, then respawn
-  // with the real resume command. This ensures Claude's TUI first paint
-  // happens in a correctly-sized grid; otherwise the new window is created
-  // at tmux's default size and the early hard-wrapped lines stay frozen
-  // in scrollback at the narrow width.
-  // `sleep infinity` is GNU-only; macOS BSD sleep exits 1 and the
-  // placeholder pane dies before respawn-pane lands. Use a finite value.
-  newDashboardWindow(workerWindowName, "-c", workerCwd, "sh", "-c", "exec sleep 86400");
-  if (size) resizeWindow(workerWindowName, size.width, size.height);
-  const workerPaneId = getFirstPaneId(`${DASHBOARD_SESSION}:${workerWindowName}`);
+  // Launch the resume command straight into its window. This used to open a
+  // `sleep` placeholder and respawn-pane -k it, and that respawn is the only
+  // tmux command ever logged failing with "fork failed: Device not configured"
+  // (89 times through 2026-11-29). The placeholder new-windows in the same
+  // bursts all forked, and so did the throwaway server's new-session at every
+  // capture. The placeholder existed so Claude's TUI first paints in a
+  // correctly sized grid rather than tmux's default size, whose hard-wrapped
+  // early lines stay frozen in scrollback. The resize rides in the same tmux
+  // command queue as the new-window, so the server applies it before the agent
+  // has started.
+  const target = `${DASHBOARD_SESSION}:${workerWindowName}`;
+  const sizeArgs = size
+    ? [";", "resize-window", "-t", target, "-x", String(size.width), "-y", String(size.height)]
+    : [];
+  try {
+    respawnProbingForkFailure(
+      () => tmuxWorkerCommand(
+        launchPlan,
+        "new-window", "-d", "-t", DASHBOARD_SESSION, "-n", workerWindowName, "-c", workerCwd,
+        "sh", "-c", resumeCmd, ...windowNameSuppressionArgs(workerWindowName), ...sizeArgs,
+      ),
+    );
+  } catch (err) {
+    // One worker failing to relaunch is that worker's problem, not the
+    // dashboard's. The attach-time resume loop calls this BEFORE keybindings,
+    // the per-project pollers, and the watchdog are started, so an escaping
+    // error (tmuxWorkerCommand throws when a provider's token is in neither
+    // the operator's shell nor the hidden vault — the ordinary case for a
+    // fresh tmux server opened from a shell that never exported the key)
+    // would leave the whole fleet with dead hotkeys and no review pipeline.
+    // Report it the way an unresumable entry is already reported — null,
+    // which both callers handle — and take down any window tmux left behind
+    // so no empty pane is left claiming to be the worker. It goes down before
+    // the capture, as in newWorker: the at-failure probes have already run,
+    // and while the capture takes its census the window could be swapped in.
+    killWindowSafe(workerWindowName);
+    const ptyFailure = capturePtyFailure(err, { project: projectName, worker: entry.name });
+    log.error("workers", "worker resume failed; leaving the worker unresumed", {
+      worker: entry.name,
+      data: {
+        project: projectName,
+        error: String(err),
+        ...(ptyFailure && { cause: ptyFailure.cause, ...ptyFailure.data }),
+      },
+    });
+    return { window: null, forkFailed: isTmuxForkFailure(err) };
+  }
+  const workerPaneId = getFirstPaneId(target);
   if (workerPaneId) {
-    try {
-      respawnProbingForkFailure(
-        () => tmuxWorkerCommand(
-          launchPlan,
-          "respawn-pane", "-k", "-c", workerCwd, "-t", workerPaneId, "sh", "-c", resumeCmd,
-        ),
-      );
-    } catch (err) {
-      // One worker failing to relaunch is that worker's problem, not the
-      // dashboard's. The attach-time resume loop calls this BEFORE keybindings,
-      // the per-project pollers, and the watchdog are started, so an escaping
-      // error (tmuxWorkerCommand throws when a provider's token is in neither
-      // the operator's shell nor the hidden vault — the ordinary case for a
-      // fresh tmux server opened from a shell that never exported the key)
-      // would leave the whole fleet with dead hotkeys and no review pipeline.
-      // Report it the way an unresumable entry is already reported — null,
-      // which both callers handle — and take the placeholder window back down
-      // so no empty pane is left claiming to be the worker. It goes down before
-      // the capture, as in newWorker: the at-failure probes have already run,
-      // and while the capture takes its census the window could be swapped in.
-      killWindowSafe(workerWindowName);
-      const ptyFailure = capturePtyFailure(err, { project: projectName, worker: entry.name });
-      log.error("workers", "worker resume failed; leaving the worker unresumed", {
-        worker: entry.name,
-        data: {
-          project: projectName,
-          error: String(err),
-          ...(ptyFailure && { cause: ptyFailure.cause, ...ptyFailure.data }),
-        },
-      });
-      return { window: null, forkFailed: isTmuxForkFailure(err) };
-    }
     setPaneLabel(workerPaneId, entry.name);
     setPaneVar(workerPaneId, "garden_clock", "1");
     setPaneProjectColor(workerPaneId, projectName);
@@ -1386,9 +1392,9 @@ function launchWorkerWindow(
   return { window: workerWindowName };
 }
 
-// Every recorded fork-failure cluster cleared within minutes of boot, so an
-// hour of retrying covers it with room to spare; past that, the operator is
-// told rather than the watchdog probing forever.
+// The longest recorded fork-failure cluster (2026-11-28) kept failing a
+// respawn every minute for about 27 minutes, so an hour of retrying covers it;
+// past that, the operator is told rather than the watchdog probing forever.
 export const RESUME_RETRY_WINDOW_MS = 60 * 60_000;
 const RESUME_RETRY_FIRST_DELAY_MS = 60_000;
 const RESUME_RETRY_MAX_DELAY_MS = 10 * 60_000;
@@ -1437,9 +1443,9 @@ export function resumeWorker(
   try {
     launch = launchWorkerWindow(projectName, projectConfig, entry, size);
   } catch (err) {
-    // A throw before the respawn (new-window can fail to fork as well) would
-    // otherwise leave the worker at `status` with no pane, out of reach of the
-    // watchdog's retry, which acts only on an exited worker.
+    // A throw that escapes the launch (installing the worktree's runtime
+    // config, say) would otherwise leave the worker at `status` with no pane,
+    // out of reach of the watchdog's retry, which acts only on an exited worker.
     killWindowSafe(workerWin(projectName, entry.name));
     log.error("workers", "worker resume failed; leaving the worker unresumed", {
       worker: entry.name,
@@ -1461,7 +1467,10 @@ export function resumeWorker(
 
 // The watchdog's retry of resumes that failed to fork. Stops at the first
 // failure in a pass: the condition is machine-wide, so the rest would fail the
-// same way, and each failure costs a full at-failure probe.
+// same way, and each failure costs a full at-failure probe. Due workers go
+// longest-waiting first. In registry order, a worker that kept failing at the
+// head of the list ended every pass before the workers behind it were tried
+// (2026-11-28: moon, lex and wolf workers waited 20 minutes past due).
 export function retryFailedResumes(nowMs: number, gardenRunner: string): number {
   const due: Array<[string, WorkerEntry & { resumeRetry: ResumeRetry }]> = [];
   for (const [project, entries] of Object.entries(readRegistry().workers)) {
@@ -1473,6 +1482,7 @@ export function retryFailedResumes(nowMs: number, gardenRunner: string): number 
   }
   // No dashboard means nowhere to put a window; the next attach resumes them.
   if (due.length === 0 || !dashboardExists()) return 0;
+  due.sort(([, a], [, b]) => a.resumeRetry.nextAt - b.resumeRetry.nextAt);
   const state = readDashState();
   const size = state.activePaneId ? getPaneSize(state.activePaneId) : null;
   let resumed = 0;
