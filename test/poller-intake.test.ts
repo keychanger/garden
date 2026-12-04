@@ -1753,7 +1753,7 @@ describe("runBeadIntake error stamp", () => {
     const alerts = intakeAlerts();
     expect(alerts).toHaveLength(1);
     expect(alerts[0].message).toMatch(
-      new RegExp(`^Bead intake has failed on every pass for 20 min, so no bead has been dispatched since ${began}: `),
+      new RegExp(`^Bead intake has failed on every pass for 20 min, since ${began}: `),
     );
     expect(alerts[0].message).toContain("Dolt server unreachable");
   });

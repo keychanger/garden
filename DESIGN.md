@@ -968,7 +968,7 @@ All read commands detect whether stdout is a TTY:
     <project>-poller.spawn.lock  # Transient lock serializing poller spawn across processes
     watchdog.spawn.lock          # Transient lock serializing the watchdog window's spawn (every poll takes it)
     intake-last-<project>        # Mtime stamp throttling bead-intake passes
-    intake-error-<project>       # Latest failed intake pass ({at,message}); cleared by a clean pass
+    intake-error-<project>       # Latest failed intake pass ({at,message,since}); cleared by a clean pass
     worker-cleanup-<project>-<worker>       # Retryable worker git-cleanup request/marker (written only by unsandboxed garden; target-bound before execution)
     worker-cleanup-<project>-<worker>.lock  # Transient single-executor lock for that request
     node-compile/         # V8 compile cache for the per-tool-call hook bundle (NODE_COMPILE_CACHE; the hook runs unsandboxed)

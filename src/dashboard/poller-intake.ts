@@ -1017,7 +1017,7 @@ function stampIntakeRun(project: string): void {
 }
 
 // Poller entry point: throttle, then one pass with the real bd/spawn deps.
-// A pass that throws stamps intake-error-<project> (JSON {at, message}) so
+// A pass that throws stamps intake-error-<project> (JSON {at, message, since}) so
 // `garden status --json` can report lastIntakeError to board's dispatcher-
 // liveness chip (DELEGATION.md Decision 11); a successful pass clears it.
 // The poller's own catch around this call stays as the backstop for throws
@@ -1080,7 +1080,7 @@ export function runBeadIntake(projectName: string, project: ProjectConfig): bool
         source: "intake",
         project: projectName,
         message: `Bead intake has failed on every pass for ${Math.round(failingMs / 60_000)} min, `
-          + `so no bead has been dispatched since ${since}: ${alertExcerpt(String(err), 300)}`,
+          + `since ${since}: ${alertExcerpt(String(err), 300)}`,
         dedupKey: `intake-failing:${projectName}`,
       });
     }
