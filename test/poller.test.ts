@@ -3144,6 +3144,75 @@ describe("poll — reviewing state (async)", () => {
     expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 15_000);
   });
 
+  it("puts a reviewer that left no output within a minute of launch on the transient ladder", () => {
+    // The 2026-11-29 burst: Codex reviews exited ~0.3s after launch. That is a
+    // launch-time fault, not a reviewer that failed to verbalize, so it waits
+    // out the 30s/2m/5m ladder instead of the 2x15s unparseable retry.
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123", reviewStartedAt: Date.now() - 2_000 }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+
+    poll("myproject");
+
+    expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
+      expect.objectContaining({
+        prState: "working",
+        reviewRetryCount: 1,
+        reviewRetryAt: expect.any(Number),
+      }),
+    );
+    expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 30_000);
+  });
+
+  it("keeps a reviewer that ran for minutes and left no output on the unparseable retry", () => {
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123", reviewStartedAt: Date.now() - 5 * 60_000 }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+
+    poll("myproject");
+
+    expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
+      expect.objectContaining({ prState: "working", unparseableRetryCount: 1 }),
+    );
+    expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 15_000);
+  });
+
+  it("names the reviewer harness when launch failures exhaust the transient ladder", () => {
+    vi.mocked(tryGetProject).mockReturnValue({
+      path: "/repo/myproject",
+      roles: { reviewer: { harness: "codex" } },
+    } as ReturnType<typeof tryGetProject>);
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123", reviewStartedAt: Date.now() - 1_000, reviewRetryCount: 3 }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+
+    poll("myproject");
+
+    expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
+      expect.objectContaining({ prState: "failing", failingReason: "transient-review" }),
+    );
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Review for worker bold-ash failed 3 times on transient Codex reviewer errors "
+        + "(backend errors, or the reviewer exiting at launch with no output). "
+        + "Run `garden kick bold-ash` once it recovers.",
+    }));
+  });
+
   it("transitions to failing when the review result file is missing and the retry budget is spent", () => {
     // Budget-exhaustion companion to the missing-file retry above: once the
     // no-commit retries are used up, a persistently-absent result file escalates
@@ -3168,7 +3237,7 @@ describe("poll — reviewing state (async)", () => {
       }),
     );
     expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
-      message: "Review failed for worker bold-ash: the claude-code reviewer ended without a verdict. "
+      message: "Review failed for worker bold-ash: the Claude reviewer ended without a verdict. "
         + "It wrote no output at all.",
     }));
   });
@@ -3203,7 +3272,7 @@ describe("poll — reviewing state (async)", () => {
     poll("myproject");
 
     expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
-      message: "Review failed for worker bold-ash: the codex reviewer ended without a verdict. "
+      message: "Review failed for worker bold-ash: the Codex reviewer ended without a verdict. "
         + "Its last output:\nError: failed to load configuration: unknown field `foo`",
     }));
   });

@@ -623,7 +623,12 @@ cannot be expressed as "wait for an event":
   45 s hard timeout) reads the reviewer's own output and recovers the
   verdict when it was present but unparseable; a recovered verdict
   dispatches normally, so the re-review here fires only when the
-  classifier also can't determine one.
+  classifier also can't determine one. A reviewer that left no output at
+  all and was gone within `REVIEW_LAUNCH_FAILURE_MS` (60 s) of launch does
+  not take this retry: it never reviewed anything (on 2026-11-29 four Codex
+  reviews exited ~0.3 s after launch and two 15 s retries parked them in
+  minutes), so it takes the transient ladder (30 s / 2 m / 5 m, then
+  `failing`/"transient-review") like a backend error.
 - **Review-cap re-poke (20 s, one per project)** — when the fleet review
   cap (`limits.maxConcurrentReviews`) is met, `deferForReviewCap` holds a
   new review's launch, per-phase (`handleWorking`) or holistic

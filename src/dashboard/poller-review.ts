@@ -515,7 +515,19 @@ export function handleReviewing(
     && core.isTransientError(transientSource)
     && !reviewerAdvanced
   ) {
-    return handleTransientReviewFailure(projectName, projectPath, entry, transientSource);
+    return handleTransientReviewFailure(
+      projectName, projectPath, entry, transientSource, effectiveReviewerHarness,
+    );
+  }
+  // A reviewer that wrote no verdict text and was gone within a minute never
+  // reviewed anything: a real review takes minutes. That is a launch-time fault
+  // (the 2026-11-29 burst: four Codex reviews exited ~0.3s after launch, an hour
+  // after a restart whose resumes could not fork), which waiting out can fix and
+  // the 2x15s unparseable retry cannot, so it rides the transient ladder.
+  if (rawOutput === null && !reviewerAdvanced && reviewEndedAtLaunch(entry)) {
+    return handleTransientReviewFailure(
+      projectName, projectPath, entry, transientSource ?? "", effectiveReviewerHarness,
+    );
   }
 
   // The reviewer produced a genuine conclusion but no parseable verdict token,
@@ -763,6 +775,15 @@ function recordAndDispatchReview(
 // advanced, the reviewer-committed-work recovery path in handleUnparseableReview
 // is the right home (it force-pushes and re-queues, capturing whatever fix
 // the reviewer did manage before the API blip).
+// How soon after launch a reviewer that left no output counts as never having
+// started. Every review in the ledger that reached a verdict ran for minutes.
+export const REVIEW_LAUNCH_FAILURE_MS = 60_000;
+
+function reviewEndedAtLaunch(entry: WorkerEntry): boolean {
+  return entry.reviewStartedAt !== undefined
+    && Date.now() - entry.reviewStartedAt < REVIEW_LAUNCH_FAILURE_MS;
+}
+
 function didReviewerAdvanceHead(projectPath: string, entry: WorkerEntry): boolean {
   const wtPath = entry.worktreePath ?? projectPath;
   const headSha = getBranchHeadSha(wtPath);
@@ -788,6 +809,7 @@ function handleTransientReviewFailure(
   projectPath: string,
   entry: WorkerEntry,
   rawOutput: string,
+  reviewerHarness: string,
 ): boolean {
   const wtPath = entry.worktreePath ?? projectPath;
   const headSha = getBranchHeadSha(wtPath);
@@ -806,9 +828,11 @@ function handleTransientReviewFailure(
       project: projectName,
       worker: entry.name,
       message:
-        `Review for worker ${entry.name} failed ${prior} times due to ` +
-        `Anthropic API errors. Run \`garden kick ${entry.name}\` once the ` +
-        `Anthropic API recovers, or investigate via the reviewer log.`,
+        `Review for worker ${entry.name} failed ${prior} times on transient ` +
+        `${harnessDisplayName(reviewerHarness)} reviewer errors (backend errors, or the ` +
+        `reviewer exiting at launch with no output). ` +
+        (tail ? `Last output: ${alertExcerpt(tail, 200)}. ` : "") +
+        `Run \`garden kick ${entry.name}\` once it recovers.`,
       // Tail content varies per attempt; pin the dedup key to the worker so
       // repeated exhaustions don't spam.
       dedupKey: `transient-review-exhausted:${projectName}:${entry.name}`,
@@ -1141,7 +1165,7 @@ function handleUnparseableReview(
     source: "review",
     project: projectName,
     worker: entry.name,
-    message: `Review failed for worker ${entry.name}: the ${reviewerHarness} reviewer ended without a verdict. `
+    message: `Review failed for worker ${entry.name}: the ${harnessDisplayName(reviewerHarness)} reviewer ended without a verdict. `
       + (outputTail ? `Its last output:\n${outputTail}` : "It wrote no output at all."),
     dedupKey: `review-unparseable:${projectName}:${entry.name}`,
   });
