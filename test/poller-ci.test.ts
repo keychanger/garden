@@ -141,6 +141,13 @@ describe("checkCiStatus", () => {
     expect(checkCiStatus("owner/repo", "deadbeef").kind).toBe("failed");
   });
 
+  it("returns failed without reading annotations when a failed run has none", () => {
+    vi.mocked(spawnSync)
+      .mockReturnValueOnce(ok(JSON.stringify([{ ...blocked(1), output: { annotations_count: 0 } }])));
+    expect(checkCiStatus("owner/repo", "deadbeef").kind).toBe("failed");
+    expect(spawnSync).toHaveBeenCalledTimes(1);
+  });
+
   it("prefers failed over pending when both exist", () => {
     vi.mocked(spawnSync).mockReturnValueOnce({
       status: 0,

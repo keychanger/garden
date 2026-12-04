@@ -481,7 +481,8 @@ function gateCiStatus(
 
   // Learn that this project has CI the moment we observe any check-run, and
   // clear a stale no-runs grace stamp for this SHA now that runs exist.
-  if (status.kind === "success" || status.kind === "failed" || status.kind === "pending") {
+  if (status.kind === "success" || status.kind === "failed" || status.kind === "pending"
+    || status.kind === "not-started") {
     recordCiSeen(projectName);
     if (entry.ciNoRuns) {
       updateWorkerFields(projectName, entry.name, { ciNoRuns: undefined });
@@ -604,7 +605,7 @@ function gateCiStatus(
         source: "poller",
         project: projectName,
         worker: entry.name,
-        message: `CI never ran on ${sha.slice(0, 7)}; GitHub did not start its jobs: "${status.reason}" `
+        message: `CI never ran on ${sha.slice(0, 7)}; GitHub did not start its jobs: "${status.reason}". `
           + `The merge is held until CI runs: fix that, then re-run the workflow, `
           + `or set 'requireCiSuccess false' to merge without it.`,
         dedupKey: `ci-not-started:${projectName}`,

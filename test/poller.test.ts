@@ -5379,9 +5379,13 @@ describe("poll — merge-pending CI gate", () => {
       level: "error",
       dedupKey: "ci-not-started:myproject",
       message: expect.stringContaining(
-        "GitHub did not start its jobs: \"The job was not started because recent account payments have failed.\"",
+        "GitHub did not start its jobs: \"The job was not started because recent account payments have failed.\".",
       ),
     }));
+    // Check-runs exist, so the project is known to have CI.
+    expect(fs.renameSync).toHaveBeenCalledWith(
+      expect.any(String), path.join(CONTROL_DIR, "ci-seen-myproject"),
+    );
   });
 
   it("stops the fix agent when the worker moved before it could start", () => {

@@ -173,17 +173,6 @@ function branchGlob(pattern: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-// Query GitHub Actions check-runs for a commit and reduce to a single
-// gate verdict. Uses the `gh` CLI (already authenticated for the operator)
-// rather than raw HTTPS — keeps credentials out of garden's surface area
-// and avoids adding @octokit as a dependency.
-//
-// The check-runs endpoint returns every check that ran on the commit
-// (Actions workflows, third-party checks like CodeQL, etc.). The gate
-// is binary: any non-success conclusion fails the gate; any non-completed
-// status defers. This is intentionally strict — a "neutral" conclusion
-// from a flaky linter is still a signal worth pausing on. Operators who
-// want to skip the gate set requireCiSuccess: false at the project level.
 // GitHub's annotation on a job it refused to start. On 2026-11-19 wolf2's
 // Actions billing lapsed: every job failed with zero steps and this message,
 // and the ci-fix agent spent its three attempts per worker confirming that no
@@ -216,6 +205,17 @@ function notStartedReason(
   return reason;
 }
 
+// Query GitHub Actions check-runs for a commit and reduce to a single
+// gate verdict. Uses the `gh` CLI (already authenticated for the operator)
+// rather than raw HTTPS — keeps credentials out of garden's surface area
+// and avoids adding @octokit as a dependency.
+//
+// The check-runs endpoint returns every check that ran on the commit
+// (Actions workflows, third-party checks like CodeQL, etc.). The gate
+// is binary: any non-success conclusion fails the gate; any non-completed
+// status defers. This is intentionally strict — a "neutral" conclusion
+// from a flaky linter is still a signal worth pausing on. Operators who
+// want to skip the gate set requireCiSuccess: false at the project level.
 export function checkCiStatus(repoSlug: string, sha: string): CiStatus {
   const result = spawnSync(
     "gh",
