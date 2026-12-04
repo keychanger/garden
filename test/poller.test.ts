@@ -5359,6 +5359,31 @@ describe("poll — merge-pending CI gate", () => {
     expect(fields.find(c => (c[2] as Record<string, unknown>).prState !== undefined)).toBeUndefined();
   });
 
+  it("holds the merge without a ci-fix agent when GitHub never started the jobs", () => {
+    // wolf2, 2026-11-19: billing lapsed, every job failed with zero steps, and
+    // ci-fix spent three attempts per worker confirming no commit could fix it.
+    vi.mocked(checkCiStatus).mockReturnValue({
+      kind: "not-started",
+      reason: "The job was not started because recent account payments have failed.",
+    });
+    registryMock._setEntries("myproject", [pending()]);
+
+    poll("myproject");
+
+    expect(mergeToBase).not.toHaveBeenCalled();
+    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 60_000);
+    const fields = vi.mocked(updateWorkerFields).mock.calls.filter(c => c[1] === "bold-ash");
+    expect(fields.find(c => (c[2] as Record<string, unknown>).prState !== undefined)).toBeUndefined();
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      level: "error",
+      dedupKey: "ci-not-started:myproject",
+      message: expect.stringContaining(
+        "GitHub did not start its jobs: \"The job was not started because recent account payments have failed.\"",
+      ),
+    }));
+  });
+
   it("stops the fix agent when the worker moved before it could start", () => {
     vi.mocked(checkCiStatus).mockReturnValue({
       kind: "failed",

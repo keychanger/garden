@@ -591,6 +591,27 @@ function gateCiStatus(
       return false;
     }
 
+    case "not-started":
+      // Nothing ran, so there is nothing for a ci-fix agent to repair. Hold the
+      // merge and re-check, as for pending checks: once the account is fixed
+      // and the run is re-run, the gate sees its real result.
+      log.warn("poller", "ci gate: jobs never started, deferring merge", {
+        worker: entry.name,
+        data: { project: projectName, sha: sha.slice(0, 7), reason: status.reason },
+      });
+      addAlert({
+        level: "error",
+        source: "poller",
+        project: projectName,
+        worker: entry.name,
+        message: `CI never ran on ${sha.slice(0, 7)}; GitHub did not start its jobs: "${status.reason}" `
+          + `The merge is held until CI runs: fix that, then re-run the workflow, `
+          + `or set 'requireCiSuccess false' to merge without it.`,
+        dedupKey: `ci-not-started:${projectName}`,
+      });
+      armCiRecheck(projectName);
+      return false;
+
     case "failed": {
       log.error("poller", "ci gate: checks failed, dispatching ci-fix", {
         worker: entry.name,

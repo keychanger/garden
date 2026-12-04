@@ -34,6 +34,9 @@ export type CiStatus =
   | { kind: "success" }
   | { kind: "pending"; pending: string[] }
   | { kind: "failed"; failed: Array<{ name: string; conclusion: string; htmlUrl?: string }> }
+  // Every failed check is a job GitHub never started (billing, spending
+  // limit): no step ran, so there is nothing in the repository to fix.
+  | { kind: "not-started"; reason: string }
   | { kind: "no-ci" }
   | { kind: "missing-commit" }
   | { kind: "unavailable"; reason: string; transient?: boolean };
@@ -181,6 +184,38 @@ function branchGlob(pattern: string): RegExp {
 // status defers. This is intentionally strict — a "neutral" conclusion
 // from a flaky linter is still a signal worth pausing on. Operators who
 // want to skip the gate set requireCiSuccess: false at the project level.
+// GitHub's annotation on a job it refused to start. On 2026-11-19 wolf2's
+// Actions billing lapsed: every job failed with zero steps and this message,
+// and the ci-fix agent spent its three attempts per worker confirming that no
+// commit could fix it before parking two workers in failing.
+const JOB_NOT_STARTED = /^The job was not started\b/;
+const MAX_ANNOTATION_READS = 10;
+
+// GitHub's reason when every failed run is a job it never started, else null.
+// Reads each run's annotations (one call per failed run, only on a red gate);
+// any read that fails, or any run without the annotation, means some job did
+// run, so the ci-fix agent gets it.
+function notStartedReason(
+  repoSlug: string,
+  failedRuns: ReadonlyArray<{ id?: number; output?: { annotations_count?: number } | null }>,
+): string | null {
+  if (failedRuns.length > MAX_ANNOTATION_READS) return null;
+  let reason: string | null = null;
+  for (const run of failedRuns) {
+    if (run.id === undefined || !run.output?.annotations_count) return null;
+    const result = spawnSync(
+      "gh",
+      ["api", `repos/${repoSlug}/check-runs/${run.id}/annotations`, "--jq", ".[].message"],
+      { encoding: "utf-8", timeout: 30_000 },
+    );
+    if (result.error || result.status !== 0) return null;
+    const message = (result.stdout ?? "").split("\n").map(l => l.trim()).find(l => JOB_NOT_STARTED.test(l));
+    if (message === undefined) return null;
+    reason ??= message;
+  }
+  return reason;
+}
+
 export function checkCiStatus(repoSlug: string, sha: string): CiStatus {
   const result = spawnSync(
     "gh",
@@ -222,10 +257,12 @@ export function checkCiStatus(repoSlug: string, sha: string): CiStatus {
   // array. Parse each non-empty line and flatten.
   const lines = (result.stdout ?? "").split("\n").filter(l => l.trim().length > 0);
   type CheckRun = {
+    id?: number;
     name?: string;
     status?: string;
     conclusion?: string | null;
     html_url?: string;
+    output?: { annotations_count?: number } | null;
   };
   const runs: CheckRun[] = [];
   for (const line of lines) {
@@ -243,6 +280,7 @@ export function checkCiStatus(repoSlug: string, sha: string): CiStatus {
 
   const pending: string[] = [];
   const failed: Array<{ name: string; conclusion: string; htmlUrl?: string }> = [];
+  const failedRuns: CheckRun[] = [];
   for (const run of runs) {
     const name = run.name ?? "(unnamed)";
     if (run.status !== "completed") {
@@ -257,9 +295,13 @@ export function checkCiStatus(repoSlug: string, sha: string): CiStatus {
       continue;
     }
     failed.push({ name, conclusion, htmlUrl: run.html_url });
+    failedRuns.push(run);
   }
 
-  if (failed.length > 0) return { kind: "failed", failed };
+  if (failed.length > 0) {
+    const reason = notStartedReason(repoSlug, failedRuns);
+    return reason === null ? { kind: "failed", failed } : { kind: "not-started", reason };
+  }
   if (pending.length > 0) return { kind: "pending", pending };
   return { kind: "success" };
 }

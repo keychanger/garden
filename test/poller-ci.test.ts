@@ -104,6 +104,43 @@ describe("checkCiStatus", () => {
     }
   });
 
+  // The shape GitHub returned for wolf2's billing-blocked jobs on 2026-11-19:
+  // conclusion failure, no output text, one annotation saying it never started.
+  const blocked = (id: number) => ({
+    id, name: `job-${id}`, status: "completed", conclusion: "failure",
+    output: { title: null, summary: null, annotations_count: 1 },
+  });
+  const ok = (stdout: string) =>
+    ({ status: 0, pid: 1, output: [], signal: null, stderr: "", stdout });
+  const NOT_STARTED = "The job was not started because recent account payments have failed or your "
+    + "spending limit needs to be increased. Please check the 'Billing & plans' section in your settings";
+
+  it("returns not-started when GitHub refused to start every failed job", () => {
+    vi.mocked(spawnSync)
+      .mockReturnValueOnce(ok(JSON.stringify([blocked(1), blocked(2)])))
+      .mockReturnValueOnce(ok(`${NOT_STARTED}\n`))
+      .mockReturnValueOnce(ok(`${NOT_STARTED}\n`));
+    expect(checkCiStatus("owner/repo", "deadbeef")).toEqual({ kind: "not-started", reason: NOT_STARTED });
+    expect(spawnSync).toHaveBeenCalledWith(
+      "gh", ["api", "repos/owner/repo/check-runs/1/annotations", "--jq", ".[].message"], expect.anything(),
+    );
+  });
+
+  it("returns failed when any failed job ran", () => {
+    vi.mocked(spawnSync)
+      .mockReturnValueOnce(ok(JSON.stringify([blocked(1), blocked(2)])))
+      .mockReturnValueOnce(ok(`${NOT_STARTED}\n`))
+      .mockReturnValueOnce(ok("Process completed with exit code 1.\n"));
+    expect(checkCiStatus("owner/repo", "deadbeef").kind).toBe("failed");
+  });
+
+  it("returns failed when the annotations cannot be read", () => {
+    vi.mocked(spawnSync)
+      .mockReturnValueOnce(ok(JSON.stringify([blocked(1)])))
+      .mockReturnValueOnce({ ...ok(""), status: 1, stderr: "HTTP 502" });
+    expect(checkCiStatus("owner/repo", "deadbeef").kind).toBe("failed");
+  });
+
   it("prefers failed over pending when both exist", () => {
     vi.mocked(spawnSync).mockReturnValueOnce({
       status: 0,
