@@ -519,14 +519,16 @@ export function handleReviewing(
       projectName, projectPath, entry, transientSource, effectiveReviewerHarness,
     );
   }
-  // A reviewer that wrote no verdict text and was gone within a minute never
+  // A reviewer that left no output at all and was gone within a minute never
   // reviewed anything: a real review takes minutes. That is a launch-time fault
   // (the 2026-11-29 burst: four Codex reviews exited ~0.3s after launch, an hour
   // after a restart whose resumes could not fork), which waiting out can fix and
-  // the 2x15s unparseable retry cannot, so it rides the transient ladder.
-  if (rawOutput === null && !reviewerAdvanced && reviewEndedAtLaunch(entry)) {
+  // the 2x15s unparseable retry cannot, so it rides the transient ladder. Any
+  // output, a Codex stderr sidecar included, keeps the unparseable path: a fast
+  // exit that says why (a config or auth error) will not clear by waiting.
+  if (transientSource === null && !reviewerAdvanced && reviewEndedAtLaunch(entry)) {
     return handleTransientReviewFailure(
-      projectName, projectPath, entry, transientSource ?? "", effectiveReviewerHarness,
+      projectName, projectPath, entry, "", effectiveReviewerHarness,
     );
   }
 
@@ -770,11 +772,6 @@ function recordAndDispatchReview(
   return dispatchDefaultVerdict(projectName, projectPath, baseBranch, entry, review);
 }
 
-// Did the reviewer's run move HEAD past the SHA captured at launch? The
-// transient path only fires when the reviewer accomplished nothing — if HEAD
-// advanced, the reviewer-committed-work recovery path in handleUnparseableReview
-// is the right home (it force-pushes and re-queues, capturing whatever fix
-// the reviewer did manage before the API blip).
 // How soon after launch a reviewer that left no output counts as never having
 // started. Every review in the ledger that reached a verdict ran for minutes.
 export const REVIEW_LAUNCH_FAILURE_MS = 60_000;
@@ -784,6 +781,11 @@ function reviewEndedAtLaunch(entry: WorkerEntry): boolean {
     && Date.now() - entry.reviewStartedAt < REVIEW_LAUNCH_FAILURE_MS;
 }
 
+// Did the reviewer's run move HEAD past the SHA captured at launch? The
+// transient path only fires when the reviewer accomplished nothing — if HEAD
+// advanced, the reviewer-committed-work recovery path in handleUnparseableReview
+// is the right home (it force-pushes and re-queues, capturing whatever fix
+// the reviewer did manage before the API blip).
 function didReviewerAdvanceHead(projectPath: string, entry: WorkerEntry): boolean {
   const wtPath = entry.worktreePath ?? projectPath;
   const headSha = getBranchHeadSha(wtPath);

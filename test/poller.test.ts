@@ -3187,6 +3187,38 @@ describe("poll — reviewing state (async)", () => {
     expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 15_000);
   });
 
+  it("keeps a codex reviewer that exited at launch with a non-transient stderr on the unparseable retry", () => {
+    // Its sidecar says why it exited (a config error), so it left output: waiting
+    // will not fix it, and the transient ladder is only for a silent launch death.
+    vi.mocked(tryGetProject).mockReturnValue({
+      path: "/repo/myproject",
+      roles: { reviewer: { harness: "codex" } },
+    } as ReturnType<typeof tryGetProject>);
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123", reviewStartedAt: Date.now() - 2_000 }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    vi.mocked(fs.existsSync).mockImplementation((p: unknown) => String(p).endsWith(".stderr"));
+    vi.mocked(fs.readFileSync).mockImplementation((p: unknown) =>
+      String(p).endsWith(".stderr")
+        ? "Error: failed to load configuration: unknown field `foo`"
+        : "{}",
+    );
+
+    poll("myproject");
+
+    expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
+      expect.objectContaining({ prState: "working", unparseableRetryCount: 1 }),
+    );
+    expect(updateWorkerFields).not.toHaveBeenCalledWith("myproject", "bold-ash",
+      expect.objectContaining({ reviewRetryCount: 1 }),
+    );
+    expect(scheduleDelayedPoke).toHaveBeenCalledWith("myproject", 15_000);
+  });
+
   it("names the reviewer harness when launch failures exhaust the transient ladder", () => {
     vi.mocked(tryGetProject).mockReturnValue({
       path: "/repo/myproject",
