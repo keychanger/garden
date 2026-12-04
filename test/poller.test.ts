@@ -525,6 +525,39 @@ describe("poll — working state", () => {
     );
   });
 
+  it("alerts when a review has waited 15 minutes on a diff git cannot produce", () => {
+    // website/slow-wan-drake retried this 871 times over three days with no alert.
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "working", agentStatus: "idle", pendingReviewAt: Date.now() - 20 * 60_000 }),
+    ]);
+    vi.mocked(getDiffAgainstBase).mockImplementation(() => {
+      throw new Error("fatal: ambiguous argument 'refs/remotes/origin/main...HEAD'");
+    });
+
+    poll("myproject");
+
+    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      level: "warn",
+      dedupKey: "review-diff-failed:myproject:bold-ash",
+      message: "Review for worker bold-ash has waited 20 min: garden cannot diff the branch against "
+        + "origin/main, so no reviewer can start. The git error is in `garden logs -w bold-ash`.",
+    }));
+  });
+
+  it("does not alert on a diff failure the next poke may clear", () => {
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "working", agentStatus: "idle", pendingReviewAt: Date.now() - 60_000 }),
+    ]);
+    vi.mocked(getDiffAgainstBase).mockImplementation(() => { throw new Error("index.lock exists"); });
+
+    poll("myproject");
+
+    expect(addAlert).not.toHaveBeenCalledWith(expect.objectContaining({
+      dedupKey: "review-diff-failed:myproject:bold-ash",
+    }));
+  });
+
   // The reviewer is already running when the review's state is written. A
   // worker moved meanwhile (here the Stop hook turned it `done`) keeps its
   // state, and the reviewer is stopped rather than left in a worktree no

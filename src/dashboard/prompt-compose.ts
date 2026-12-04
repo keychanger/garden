@@ -19,6 +19,7 @@ import { stripGardenRules } from "./harness/agents-md.js";
 import {
   getChangedFiles, getCommitSummary, getDiffAgainstBase, readCommittedFiles,
 } from "./git.js";
+import { alertExcerpt } from "./excerpt.js";
 import { log } from "./log.js";
 import type { WorkerEntry } from "./registry.js";
 
@@ -180,8 +181,11 @@ export function gatherPromptContext(
   let diff: string;
   try {
     diff = getDiffAgainstBase(wtPath, baseBranch);
-  } catch {
-    log.warn("poller", "failed to get diff for review", { worker: entry.name, data: { project: projectName } });
+  } catch (err) {
+    log.warn("poller", "failed to get diff for review", {
+      worker: entry.name,
+      data: { project: projectName, baseBranch, error: alertExcerpt(String(err), 500) },
+    });
     return null;
   }
 

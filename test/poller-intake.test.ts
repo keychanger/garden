@@ -43,6 +43,7 @@ import {
   type IntakeDeps, type IntakeSpawnRequest,
 } from "../src/dashboard/poller-intake.js";
 import { log } from "../src/dashboard/log.js";
+import { readAlerts } from "../src/dashboard/alerts.js";
 import { intakeErrorPath, readIntakeStatus } from "../src/dashboard/intake-paths.js";
 import { showBeads, type BeadDetail, type SwarmStatus } from "../src/dashboard/beads.js";
 import {
@@ -1731,6 +1732,30 @@ describe("runBeadIntake error stamp", () => {
     } finally {
       fs.unlinkSync(planted);
     }
+  });
+
+  const intakeAlerts = () => readAlerts().alerts.filter(a => a.dedupKey === `intake-failing:${project}`);
+
+  it("keeps the start of a run of failures and alerts once it outlasts a blip", () => {
+    bd.listOpenEpics.mockImplementation(() => { throw new Error("Dolt server unreachable"); });
+    runBeadIntake(project, { ...config });
+    const first = JSON.parse(fs.readFileSync(intakeErrorPath(project), "utf8"));
+    expect(first.since).toBe(first.at);
+    expect(intakeAlerts()).toHaveLength(0);
+
+    // The run began 20 minutes ago; this pass is still failing.
+    const began = new Date(Date.now() - 20 * 60_000).toISOString();
+    fs.writeFileSync(intakeErrorPath(project), JSON.stringify({ ...first, since: began }));
+    fs.unlinkSync(intakeStampPath(project));
+    runBeadIntake(project, { ...config });
+
+    expect(JSON.parse(fs.readFileSync(intakeErrorPath(project), "utf8")).since).toBe(began);
+    const alerts = intakeAlerts();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].message).toMatch(
+      new RegExp(`^Bead intake has failed on every pass for 20 min, so no bead has been dispatched since ${began}: `),
+    );
+    expect(alerts[0].message).toContain("Dolt server unreachable");
   });
 
   it("a throttled call neither runs a pass nor clears the error", () => {

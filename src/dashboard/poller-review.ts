@@ -772,6 +772,9 @@ function recordAndDispatchReview(
   return dispatchDefaultVerdict(projectName, projectPath, baseBranch, entry, review);
 }
 
+// How long a review can wait on a diff git cannot produce before it alerts.
+export const REVIEW_STALL_ALERT_MS = 15 * 60_000;
+
 // How soon after launch a reviewer that left no output counts as never having
 // started. Every review in the ledger that reached a verdict ran for minutes.
 export const REVIEW_LAUNCH_FAILURE_MS = 60_000;
@@ -1731,6 +1734,22 @@ function launchReview(
 
   if (prompt === null) {
     log.warn("poller", "failed to build review prompt", { worker: entry.name, data: { project: projectName } });
+    // The only null is a diff git could not produce, and the worker stays armed
+    // to retry on every poke. website/slow-wan-drake retried 871 times over
+    // three days in 2026-11 with nothing on the operator's screen.
+    const waitedMs = entry.pendingReviewAt === undefined ? 0 : Date.now() - entry.pendingReviewAt;
+    if (waitedMs >= REVIEW_STALL_ALERT_MS) {
+      addAlert({
+        level: "warn",
+        source: "review",
+        project: projectName,
+        worker: entry.name,
+        message: `Review for worker ${entry.name} has waited ${Math.round(waitedMs / 60_000)} min: `
+          + `garden cannot diff the branch against origin/${baseBranch}, so no reviewer can start. `
+          + `The git error is in \`garden logs -w ${entry.name}\`.`,
+        dedupKey: `review-diff-failed:${projectName}:${entry.name}`,
+      });
+    }
     return false;
   }
 

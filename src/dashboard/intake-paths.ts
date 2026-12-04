@@ -28,8 +28,9 @@ export function intakePokePath(project: string): string {
   return path.join(SESSIONS_DIR, `intake-poke-${project}`);
 }
 
-// JSON {at, message} written when an intake pass throws; removed by the next
-// successful pass. Present = the newest pass failed.
+// JSON {at, message, since} written when an intake pass throws; removed by the
+// next successful pass. Present = the newest pass failed; `since` is when the
+// current run of failures began.
 export function intakeErrorPath(project: string): string {
   return path.join(CONTROL_DIR, `intake-error-${project}`);
 }
@@ -37,6 +38,8 @@ export function intakeErrorPath(project: string): string {
 interface IntakeErrorStamp {
   at: string;
   message: string;
+  /** First failure of the current run; absent in a stamp an older build wrote. */
+  since?: string;
 }
 
 function isIntakeErrorStamp(v: unknown): v is IntakeErrorStamp {
@@ -45,11 +48,20 @@ function isIntakeErrorStamp(v: unknown): v is IntakeErrorStamp {
     && typeof (v as IntakeErrorStamp).message === "string";
 }
 
-export function writeIntakeError(project: string, message: string): void {
-  const stamp: IntakeErrorStamp = { at: new Date().toISOString(), message };
+// Returns when the current run of failures began: the prior stamp's start, or
+// now when this is the first failure since a pass succeeded.
+export function writeIntakeError(project: string, message: string): string {
+  const at = new Date().toISOString();
+  let since = at;
+  try {
+    const prior: unknown = JSON.parse(fs.readFileSync(intakeErrorPath(project), "utf8"));
+    if (isIntakeErrorStamp(prior)) since = prior.since ?? prior.at;
+  } catch { /* no prior failure */ }
+  const stamp: IntakeErrorStamp = { at, message, since };
   try {
     atomicWriteFile(intakeErrorPath(project), JSON.stringify(stamp));
   } catch { /* best-effort; the poller log still carries the error */ }
+  return since;
 }
 
 export function clearIntakeError(project: string): void {

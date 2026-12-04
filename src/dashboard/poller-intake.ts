@@ -102,6 +102,7 @@ import {
   countUnlandedCommits, getWorkerBaseBranch, isWorktreeDirty, worktreeExists, worktreePath,
 } from "./git.js";
 import { addAlert } from "./alerts.js";
+import { alertExcerpt } from "./excerpt.js";
 import { atomicWriteFile } from "./atomic-write.js";
 import { log } from "./log.js";
 import { writeSeedFile } from "./seed-files.js";
@@ -117,6 +118,9 @@ export const DEFAULT_BEAD_INTAKE_CAP = 3;
 // intake pass costs bd shell-outs. An explicit poke (garden poke / board's
 // gate keys) bypasses this via the marker file below.
 export const INTAKE_MIN_INTERVAL_MS = 60_000;
+
+// How long intake must fail on every pass before it alerts.
+export const INTAKE_FAILURE_ALERT_MS = 15 * 60_000;
 // Grace before the reaper treats an exited worker's bead as abandoned — spans
 // a bounce's kill→relaunch gap and an agent relaunched soon after it exited.
 export const REAPER_GRACE_MS = 10 * 60_000;
@@ -1062,10 +1066,24 @@ export function runBeadIntake(projectName: string, project: ProjectConfig): bool
     clearIntakeError(projectName);
     return changed;
   } catch (err) {
-    writeIntakeError(projectName, String(err));
+    const since = writeIntakeError(projectName, String(err));
     log.error("intake", "intake pass failed", {
-      data: { project: projectName, error: String(err) },
+      data: { project: projectName, error: String(err), since },
     });
+    // A pass fails every minute while its cause lasts: the bd Dolt server was
+    // down 2026-11-25..28 and logged ~1,700 errors with no alert, so nothing
+    // was dispatched for three days. Alert once the run outlasts a blip.
+    const failingMs = Date.now() - Date.parse(since);
+    if (failingMs >= INTAKE_FAILURE_ALERT_MS) {
+      addAlert({
+        level: "error",
+        source: "intake",
+        project: projectName,
+        message: `Bead intake has failed on every pass for ${Math.round(failingMs / 60_000)} min, `
+          + `so no bead has been dispatched since ${since}: ${alertExcerpt(String(err), 300)}`,
+        dedupKey: `intake-failing:${projectName}`,
+      });
+    }
     return false;
   }
 }
