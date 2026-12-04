@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import { type ProjectConfig, tryGetProject } from "../config.js";
 import { addAlert } from "./alerts.js";
+import { alertExcerpt } from "./excerpt.js";
 import { FRESH_RESOLVE_CYCLE } from "./cycle-resets.js";
 import { resolveReviewRole } from "./roles.js";
 import { getHarnessCore } from "./harness/core.js";
@@ -166,7 +167,7 @@ function escalateResolveBudget(
     ? conflictFiles.join(", ")
     : "(no unmerged paths reported; rebase was aborted between runs)";
   const bodyTail = entry.lastResolveBody
-    ? `\n\nLast resolver output:\n${entry.lastResolveBody.slice(0, 500)}`
+    ? `\n\nLast resolver output:\n${alertExcerpt(entry.lastResolveBody, 500)}`
     : "";
   log.error("poller", "resolver budget exhausted", {
     worker: entry.name,

@@ -18,6 +18,7 @@ import { CONTROL_DIR } from "../paths.js";
 import { atomicWriteFile } from "./atomic-write.js";
 import { DASHBOARD_SESSION } from "../session.js";
 import { addAlert } from "./alerts.js";
+import { alertExcerpt } from "./excerpt.js";
 import { dispatchDelayedAutoContinue, isAwaitingInput, isDoneSet, setDoneSentinel, workerInputBlocker } from "./continue.js";
 import { dispatchDelayedGrowContinue } from "./grow-continue.js";
 import { resolveGardenRunner } from "./runner.js";
@@ -336,7 +337,7 @@ export function handleMergePending(
   }
   if (rebaseResult?.kind === "error") {
     abortRebase(wtPath);
-    const detail = rebaseResult.error.slice(0, 300);
+    const detail = alertExcerpt(rebaseResult.error);
     addAlert({
       level: "error",
       source: "poller",

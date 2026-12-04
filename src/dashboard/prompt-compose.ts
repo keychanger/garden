@@ -91,7 +91,7 @@ export function composePrompt(
 // Ceiling on the assembled reviewer prompt. Past this the prompt is rejected by
 // the agent CLI before the reviewer starts — the request exceeds the model's
 // context window — so launching is guaranteed to waste the whole retry ladder
-// and park the worker behind a misleading "unavailable or unparseable output"
+// and park the worker behind a misleading "ended without a verdict"
 // alert. It is a composition threshold first (composeWithinCeiling below drops
 // the inline diff to bring a prompt under it) and a park-the-worker threshold
 // only when that fails.

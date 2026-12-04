@@ -603,6 +603,23 @@ describe("rebaseBranch", () => {
       expect(result.error).toContain(msg);
     }
   });
+
+  // The shape git really produces (reproduced with an untracked file a replayed
+  // commit would overwrite): a progress line per commit, then the error, then
+  // hints. Only the command and the error are worth an operator's alert.
+  it("drops git's progress and hint lines from a non-conflict error", () => {
+    stubBranch({
+      rebaseFails: "Command failed: git rebase\nRebasing (1/3)\rRebasing (2/3)\r"
+        + "error: The following untracked working tree files would be overwritten by merge:\n\tx\n"
+        + "Aborting\nhint: Could not execute the todo command\nhint:\nhint:     git rebase --continue",
+    });
+    const result = rebaseBranch("/tmp/wt", "main");
+    expect(result).toEqual({
+      kind: "error",
+      error: "Error: Command failed: git rebase\n"
+        + "error: The following untracked working tree files would be overwritten by merge:\n\tx\nAborting",
+    });
+  });
 });
 
 describe("abortRebase", () => {

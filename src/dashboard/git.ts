@@ -563,7 +563,15 @@ export function rebaseBranch(
     if (msg.includes("CONFLICT") || msg.includes("could not apply")) {
       return { kind: "conflict" };
     }
-    return { kind: "error", error: msg };
+    // git writes one "Rebasing (n/m)\r" per commit ahead of its actual error
+    // and a block of "hint:" lines after it; a 264-commit replay buried the
+    // error under them in the operator's alert.
+    const error = msg
+      .replace(/Rebasing \(\d+\/\d+\)\r?/g, "")
+      .split("\n")
+      .filter(line => !line.startsWith("hint:"))
+      .join("\n");
+    return { kind: "error", error };
   }
 }
 

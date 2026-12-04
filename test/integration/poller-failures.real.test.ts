@@ -264,7 +264,7 @@ describe("poller failure modes (real fs/git, mocked tmux/dashboard)", () => {
       expect(entry?.failingSha).toBe(headSha);
 
       const messages = await readAlertsForWorker();
-      expect(messages.find(m => m.includes("Claude unavailable or unparseable output"))).toBeDefined();
+      expect(messages.find(m => m.includes("reviewer ended without a verdict. It wrote no output at all."))).toBeDefined();
     });
   });
 

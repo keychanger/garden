@@ -9,6 +9,7 @@ import path from "node:path";
 import { type ProjectConfig, tryGetProject, getMaxConcurrentReviews } from "../config.js";
 import { CONTROL_DIR } from "../paths.js";
 import { addAlert } from "./alerts.js";
+import { alertExcerpt } from "./excerpt.js";
 import { atomicWriteFile } from "./atomic-write.js";
 import { resolveReviewRole, SAFE_REVIEW_MODEL } from "./roles.js";
 import { reviewerEnvPrefix, reviewerEnvObject } from "./claude-env.js";
@@ -121,6 +122,8 @@ const REVIEW_VERDICT_VOCAB = ["CLEAN", "FIXED", "FAILED"] as const;
 export interface ReviewResult {
   verdict: "clean" | "fixed" | "failed";
   body: string;
+  /** The reviewer's one-line reason from its verdict line, when it gave one. */
+  note?: string;
 }
 
 // `working` worker: the Stop-hook FIFO poke gets us here. The Stop hook
@@ -541,7 +544,7 @@ export function handleReviewing(
       data: { project: projectName },
     });
   }
-  return handleUnparseableReview(projectName, projectPath, entry);
+  return handleUnparseableReview(projectName, projectPath, entry, effectiveReviewerHarness, transientSource);
 }
 
 // Verdict handler for the interposed whole-task final review (holisticFinalActive).
@@ -629,7 +632,7 @@ function handleHolisticFinalReview(
       source: "review",
       project: projectName,
       worker: entry.name,
-      message: `Holistic review could not fix a cross-phase defect for ${entry.name}: ${review.body.slice(0, 300)}`,
+      message: `Holistic review could not fix a cross-phase defect for ${entry.name}: ${alertExcerpt(review.body)}`,
       dedupKey: `holistic-failed:${projectName}:${entry.name}`,
     });
     transitionState(projectName, entry, "failing", {
@@ -1028,6 +1031,8 @@ function handleUnparseableReview(
   projectName: string,
   projectPath: string,
   entry: WorkerEntry,
+  reviewerHarness: string,
+  reviewerOutput: string | null,
 ): boolean {
   const wtPath = entry.worktreePath ?? projectPath;
   const headSha = getBranchHeadSha(wtPath);
@@ -1123,16 +1128,22 @@ function handleUnparseableReview(
   // Head advanced and the one-shot re-queue is already spent, OR the no-commit
   // retry budget is exhausted: park in `failing` with reason
   // "unparseable-verdict". Kick-recoverable (kick.ts REVIEW_SIDE_FAILING_REASONS).
+  // The reviewer's own last words (a codex stderr sidecar, or claude's merged
+  // output) are deleted with the review files, so they go into the log and the
+  // alert here or nobody can ever say why the review died.
+  const outputTail = reviewerOutput ? alertExcerpt(reviewerOutput) : "";
   log.warn("poller", "review process failed, transitioning to failing", {
     worker: entry.name,
-    data: { project: projectName },
+    data: { project: projectName, harness: reviewerHarness, outputTail },
   });
   addAlert({
     level: "error",
     source: "review",
     project: projectName,
     worker: entry.name,
-    message: `Review failed for worker ${entry.name}: Claude unavailable or unparseable output`,
+    message: `Review failed for worker ${entry.name}: the ${reviewerHarness} reviewer ended without a verdict. `
+      + (outputTail ? `Its last output:\n${outputTail}` : "It wrote no output at all."),
+    dedupKey: `review-unparseable:${projectName}:${entry.name}`,
   });
   transitionState(projectName, entry, "failing", {
     failCount: (entry.failCount ?? 0) + 1,
@@ -1271,7 +1282,10 @@ function dispatchDefaultVerdict(
     source: "review",
     project: projectName,
     worker: entry.name,
-    message: `Reviewer could not fix issues for worker ${entry.name}${beadNote}: ${review.body.slice(0, 300)}`,
+    // The pane shows three wrapped lines, so the reviewer's own one-line
+    // reason leads; the end of its report (where the blocker is) follows.
+    message: `Reviewer could not fix issues for worker ${entry.name}${beadNote}: `
+      + (review.note ? `${review.note}\n\n` : "") + alertExcerpt(review.body),
     // The review body changes between runs, so the default key would
     // never collapse identical failure modes. Key on worker only.
     dedupKey: `review-failed:${projectName}:${entry.name}`,
@@ -1863,7 +1877,7 @@ function parseReviewResult(output: string, workerName: string, projectName: stri
     return null;
   }
   const body = parsed.body || "No additional comments.";
-  return { verdict: parsed.verdict.toLowerCase() as ReviewResult["verdict"], body };
+  return { verdict: parsed.verdict.toLowerCase() as ReviewResult["verdict"], body, note: parsed.note };
 }
 
 // The stderr sidecar written by a non-claude headless reviewer (Codex sends

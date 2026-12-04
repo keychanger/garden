@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import { type ProjectConfig, tryGetProject } from "../config.js";
 import { addAlert } from "./alerts.js";
+import { alertExcerpt } from "./excerpt.js";
 import { FRESH_CI_FIX_CYCLE } from "./cycle-resets.js";
 import { resolveReviewRole } from "./roles.js";
 import { codexStderrSidecar } from "./harness/codex-core.js";
@@ -269,7 +270,7 @@ function escalateCiFixBudget(
   wasTransient = false,
 ): void {
   const bodyTail = entry.lastCiFixBody
-    ? `\n\nLast ci-fix output:\n${entry.lastCiFixBody.slice(0, 500)}`
+    ? `\n\nLast ci-fix output:\n${alertExcerpt(entry.lastCiFixBody, 500)}`
     : "";
   log.error("poller", "ci-fix budget exhausted", {
     worker: entry.name,

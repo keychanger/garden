@@ -2019,6 +2019,38 @@ describe("poll — reviewing state (async)", () => {
     );
   });
 
+  it("puts the end of a FAILED report, where the blocker is, in the alert", () => {
+    // Reviewers open with the rebase outcome and a list of what they fixed; the
+    // blocker that made them fail comes last. A head cut showed only the preamble.
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123" }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    vi.mocked(fs.existsSync).mockImplementation((p: unknown) =>
+      String(p).includes("review-result"),
+    );
+    const report = "Rebase skipped: `origin/main` is already an ancestor.\n\n"
+      + "Fixed: ".padEnd(700, "a fix, ")
+      + "\n\nRemaining blocker: the runner enables lab sessions without isolation.\n\n"
+      + "FAILED — lab-session isolation remains unimplemented.";
+    vi.mocked(fs.readFileSync).mockImplementation((p: unknown) => {
+      if (String(p).includes("review-result")) return report;
+      return "{}";
+    });
+
+    poll("myproject");
+
+    const alert = vi.mocked(addAlert).mock.calls.find(c => c[0].source === "review")?.[0];
+    expect(alert?.message).toMatch(
+      /^Reviewer could not fix issues for worker bold-ash: lab-session isolation remains unimplemented\.\n\n…/,
+    );
+    expect(alert?.message).toContain("Remaining blocker: the runner enables lab sessions without isolation.");
+    expect(alert?.message).not.toContain("Rebase skipped");
+  });
+
   it("stamps dispatch:failed:N on the bead when a bead-carrying worker's review fails", () => {
     vi.mocked(tryGetProject).mockReturnValue({
       path: "/repo/myproject", checks: undefined, beadsDir: "/board/.beads",
@@ -3135,6 +3167,45 @@ describe("poll — reviewing state (async)", () => {
         reviewWindowName: undefined,
       }),
     );
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Review failed for worker bold-ash: the claude-code reviewer ended without a verdict. "
+        + "It wrote no output at all.",
+    }));
+  });
+
+  it("names the codex reviewer and quotes its stderr when it parks without a verdict", () => {
+    // The 2026-11-29 burst: codex reviewers died at launch, the alert blamed
+    // "Claude", and the stderr sidecar that held the reason was deleted unread.
+    vi.mocked(tryGetProject).mockReturnValue({
+      path: "/repo/myproject",
+      roles: { reviewer: { harness: "codex" } },
+    } as ReturnType<typeof tryGetProject>);
+    registryMock._setEntries("myproject", [
+      makeWorker({ prState: "reviewing", reviewWindowName: "_myproject-review-bold-ash",
+        lastSeenSha: "abc123", preReviewSha: "pre456", unparseableRetryCount: 2 }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) =>
+      !name.includes("-review-"),
+    );
+    const deleted = new Set<string>();
+    vi.mocked(fs.unlinkSync).mockImplementation((p: unknown) => { deleted.add(String(p)); });
+    vi.mocked(fs.existsSync).mockImplementation((p: unknown) =>
+      !deleted.has(String(p)) && String(p).endsWith(".stderr"));
+    vi.mocked(fs.readFileSync).mockImplementation((p: unknown) => {
+      const s = String(p);
+      if (deleted.has(s)) return "";
+      if (s.endsWith(".stderr")) return "Error: failed to load configuration: unknown field `foo`";
+      return "{}";
+    });
+    vi.mocked(getBranchHeadSha).mockReturnValue("pre456");
+    vi.mocked(getRemoteTrackingSha).mockReturnValue("abc123");
+
+    poll("myproject");
+
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      message: "Review failed for worker bold-ash: the codex reviewer ended without a verdict. "
+        + "Its last output:\nError: failed to load configuration: unknown field `foo`",
+    }));
   });
 
   it("aborts review when worker pushes new commits after reviewer exits", () => {

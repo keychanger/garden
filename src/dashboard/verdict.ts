@@ -21,7 +21,7 @@
 // separator requirement guards against prose that merely begins with a vocab
 // word ("CLEAN code is important.") being misread as a verdict — a word
 // boundary with no separator does not match. Anything after the token on the
-// line is commentary and is discarded. Any case is accepted on the last
+// line is commentary, returned as `note`. Any case is accepted on the last
 // non-empty line; above it only the exact (uppercase) token counts.
 const VERDICT_LINE = /^([A-Za-z_]+)(?:[.\s!]*$|\s*[-—–:,])/;
 
@@ -31,6 +31,10 @@ export interface VerdictResult<V extends string> {
    *  callers that want a placeholder (e.g. "No additional comments.") supply
    *  it themselves. */
   body: string;
+  /** The commentary after the token on the verdict line ("FAILED — lab
+   *  isolation remains unimplemented" gives "lab isolation remains
+   *  unimplemented"): the agent's own one-line reason. Absent when bare. */
+  note?: string;
 }
 
 export interface ParseVerdictOptions {
@@ -64,7 +68,8 @@ export function parseLastLineVerdict<V extends string>(
     // verdict replaced the one a reviewer said it had not reached yet.
     if (i !== lastLineIdx && match[1] !== token) continue;
     const body = lines.slice(0, i).join("\n").trim();
-    return { verdict: token, body };
+    const note = lines[i].trim().slice(match[1].length).replace(/^[\s.!\-—–:,]+/, "").trim();
+    return note ? { verdict: token, body, note } : { verdict: token, body };
   }
 
   return null;

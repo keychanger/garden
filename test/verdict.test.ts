@@ -14,6 +14,20 @@ describe("parseLastLineVerdict", () => {
     });
   });
 
+  it("returns the commentary on the verdict line as the note", () => {
+    const output = "Fixed the docs.\nFAILED — required lab-session isolation remains unimplemented.";
+    expect(parseLastLineVerdict(output, REVIEW_VOCAB)).toEqual({
+      verdict: "FAILED",
+      body: "Fixed the docs.",
+      note: "required lab-session isolation remains unimplemented.",
+    });
+  });
+
+  it("gives no note for a bare or punctuated token", () => {
+    expect(parseLastLineVerdict("ok\nCLEAN.", REVIEW_VOCAB)?.note).toBeUndefined();
+    expect(parseLastLineVerdict("ok\nFIXED!", REVIEW_VOCAB)?.note).toBeUndefined();
+  });
+
   it("ignores trailing blank lines when finding the last non-empty line", () => {
     const output = "All good.\nCLEAN\n\n  \n";
     const result = parseLastLineVerdict(output, REVIEW_VOCAB);
