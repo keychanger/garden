@@ -111,10 +111,42 @@ export const reviewRebaseStepSection: PromptSection = {
   },
 };
 
+// What the branch is answerable for. Reviewers read the project rule "all tests
+// must pass before committing" as covering every test in the repo, so a failure
+// already on the base (missing research data, a missing dependency, a racy test,
+// a hung host process) made them withhold their own fixes and report FAILED: 9
+// of the 34 transitions into failing from 2026-11-01 to 2026-12-04, each
+// re-run on every push until the operator stepped in.
+const preExistingFailureRule = (baseRef: string): string[] => [
+  "A failure this branch did not cause is not the branch's: a test that also fails",
+  `on \`${baseRef}\`, one that needs data, a service, or a dependency this machine`,
+  "lacks, or one that timed out or hung under machine load. Check before you",
+  "blame the branch: re-run the test alone, and see whether it or the code it",
+  "exercises is anything this branch touches. For such a failure, commit your",
+  "review fixes anyway, name the failing",
+  "tests and your evidence they are not this branch's in your response, and give",
+  "the verdict the branch's own change earns. The project rule that tests must pass",
+  "before committing applies to failures the branch causes.",
+];
+
 export const reviewChecksStepSection: PromptSection = {
   name: "checks-step",
   render(ctx) {
-    if (!ctx.data.checksCommand) return null;
+    const baseRef = remoteBranchRef(ctx.baseBranch);
+    if (!ctx.data.checksCommand) {
+      const step = ctx.nextStep();
+      return [
+        `## Step ${step}: Run tests`,
+        "",
+        "This project defines no checks command. Run the tests that cover the files",
+        "this branch changes, plus any suite the project's docs name as its gate, in",
+        "the FOREGROUND (never backgrounded: your process exits when this turn ends).",
+        "",
+        "If a test the branch broke fails, fix it and re-run.",
+        "",
+        ...preExistingFailureRule(baseRef),
+      ].join("\n");
+    }
     const step = ctx.nextStep();
     return [
       `## Step ${step}: Run checks`,
@@ -132,7 +164,9 @@ export const reviewChecksStepSection: PromptSection = {
       "chunks (a subset of paths per call) and combine the results yourself.",
       "",
       "If checks fail, fix the issues and re-run until they pass.",
-      "If you cannot fix them, report FAILED.",
+      "If you cannot fix a failure this branch caused, report FAILED.",
+      "",
+      ...preExistingFailureRule(baseRef),
     ].join("\n");
   },
 };
@@ -150,6 +184,13 @@ export const reviewCodeReviewStepSection: PromptSection = {
       "- Correctness — this matters most. Does the diff do what the task and commits say?",
       "  Look for logic errors, unhandled edge cases and failure paths, and callers or",
       "  contracts outside the diff that the change breaks.",
+      "  The worker task often spans several phases, each merged on its own: this branch",
+      "  may be one of them, with earlier phases already merged and later ones still to",
+      "  come. Work the task leaves for a later phase is not a defect. Judge what this",
+      "  branch does and its commits claim; missing scope is a finding only when a commit",
+      "  or a document claims it is done. A task title that no longer matches the branch",
+      "  (it is set once, when the worker starts) is not a finding either: review the",
+      "  branch on its commits.",
       "- Adherence to project rules (commit style, code patterns, scope discipline).",
       "- Security concerns and unnecessary complexity.",
       "- Documentation accuracy. For the project's agent quick-start (`AGENTS.md`, or",
@@ -343,8 +384,14 @@ export const reviewVerdictFormatSection: PromptSection = {
     "- `FIXED` — issues were found and fixed in the worktree",
     "- `FAILED` — issues were found but could not be fixed (explain above)",
     "",
+    "FAILED is for a defect in this branch's own change that you could not fix, or a",
+    "decision only its owner can make. It is not for a pre-existing or environmental",
+    "test failure, nor for work the task leaves to a later phase.",
+    "",
     "Your LAST line must START with the bare token (CLEAN, FIXED, or FAILED).",
-    "Trailing commentary on that line is fine, e.g. `CLEAN — ready to merge`.",
+    "Trailing commentary on that line is fine, e.g. `CLEAN — ready to merge`. After",
+    "FAILED, give the blocker in one line (`FAILED — <what blocks the merge>`): the",
+    "operator's alert leads with it.",
     "",
     ...headlessSingleTurnNote,
     "If you ran any sub-analysis, fold its result in and emit the verdict token as",

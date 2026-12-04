@@ -146,9 +146,32 @@ describe("buildReviewPrompt — initial review", () => {
     expect(without).toContain("Verify your fix locally before pushing");
   });
 
-  it("omits checks step when not configured", () => {
+  it("asks for the branch's own tests when the project defines no checks command", () => {
+    // wolf-polymarket, wolf2 and moon define none; with no step at all the
+    // reviewer fell back to the rules' "run the full test suite" and failed
+    // branches on research data the machine does not have.
     const result = buildReviewPrompt("myproject", "/repo/myproject", "main", makeEntry());
     expect(result).not.toContain("Run checks");
+    expect(result).toContain("## Step 2: Run tests");
+    expect(result).toContain("This project defines no checks command.");
+  });
+
+  it("does not hold the branch answerable for failures it did not cause", () => {
+    for (const checks of [null, "npm test"]) {
+      vi.mocked(tryGetProject).mockReturnValue(
+        { path: "/repo/myproject", checks } as unknown as ReturnType<typeof tryGetProject>,
+      );
+      const result = buildReviewPrompt("myproject", "/repo/myproject", "main", makeEntry())!;
+      expect(result).toContain("A failure this branch did not cause is not the branch's");
+      expect(result).toContain("commit your\nreview fixes anyway");
+      expect(result).toContain("It is not for a pre-existing or environmental");
+    }
+  });
+
+  it("does not treat a later phase's work or a stale task title as a defect", () => {
+    const result = buildReviewPrompt("myproject", "/repo/myproject", "main", makeEntry({ task: "Omi numbers six to ten" }));
+    expect(result).toContain("Work the task leaves for a later phase is not a defect.");
+    expect(result).toContain("A task title that no longer matches the branch");
   });
 
   it("includes worker task", () => {

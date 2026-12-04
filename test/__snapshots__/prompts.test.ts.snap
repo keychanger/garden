@@ -149,7 +149,25 @@ If there are conflicts:
 - \`git add\` resolved files and \`git rebase --continue\`
 - If a conflict is truly unresolvable, abort the rebase and report FAILED
 
-## Step 2: Code review
+## Step 2: Run tests
+
+This project defines no checks command. Run the tests that cover the files
+this branch changes, plus any suite the project's docs name as its gate, in
+the FOREGROUND (never backgrounded: your process exits when this turn ends).
+
+If a test the branch broke fails, fix it and re-run.
+
+A failure this branch did not cause is not the branch's: a test that also fails
+on \`refs/remotes/origin/main\`, one that needs data, a service, or a dependency this machine
+lacks, or one that timed out or hung under machine load. Check before you
+blame the branch: re-run the test alone, and see whether it or the code it
+exercises is anything this branch touches. For such a failure, commit your
+review fixes anyway, name the failing
+tests and your evidence they are not this branch's in your response, and give
+the verdict the branch's own change earns. The project rule that tests must pass
+before committing applies to failures the branch causes.
+
+## Step 3: Code review
 
 Review the branch diff against the worker task and the project rules below.
 Check, in priority order:
@@ -157,6 +175,13 @@ Check, in priority order:
 - Correctness — this matters most. Does the diff do what the task and commits say?
   Look for logic errors, unhandled edge cases and failure paths, and callers or
   contracts outside the diff that the change breaks.
+  The worker task often spans several phases, each merged on its own: this branch
+  may be one of them, with earlier phases already merged and later ones still to
+  come. Work the task leaves for a later phase is not a defect. Judge what this
+  branch does and its commits claim; missing scope is a finding only when a commit
+  or a document claims it is done. A task title that no longer matches the branch
+  (it is set once, when the worker starts) is not a finding either: review the
+  branch on its commits.
 - Adherence to project rules (commit style, code patterns, scope discipline).
 - Security concerns and unnecessary complexity.
 - Documentation accuracy. For the project's agent quick-start (\`AGENTS.md\`, or
@@ -242,8 +267,14 @@ The verdict is one of:
 - \`FIXED\` — issues were found and fixed in the worktree
 - \`FAILED\` — issues were found but could not be fixed (explain above)
 
+FAILED is for a defect in this branch's own change that you could not fix, or a
+decision only its owner can make. It is not for a pre-existing or environmental
+test failure, nor for work the task leaves to a later phase.
+
 Your LAST line must START with the bare token (CLEAN, FIXED, or FAILED).
-Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`.
+Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`. After
+FAILED, give the blocker in one line (\`FAILED — <what blocks the merge>\`): the
+operator's alert leads with it.
 
 You are running headless. This process exits when your turn ends, so this
 single response IS your whole run. Never launch a command in the background:
@@ -291,7 +322,17 @@ whole suite would outlast the tool timeout, run it as several foreground
 chunks (a subset of paths per call) and combine the results yourself.
 
 If checks fail, fix the issues and re-run until they pass.
-If you cannot fix them, report FAILED.
+If you cannot fix a failure this branch caused, report FAILED.
+
+A failure this branch did not cause is not the branch's: a test that also fails
+on \`refs/remotes/origin/main\`, one that needs data, a service, or a dependency this machine
+lacks, or one that timed out or hung under machine load. Check before you
+blame the branch: re-run the test alone, and see whether it or the code it
+exercises is anything this branch touches. For such a failure, commit your
+review fixes anyway, name the failing
+tests and your evidence they are not this branch's in your response, and give
+the verdict the branch's own change earns. The project rule that tests must pass
+before committing applies to failures the branch causes.
 
 ## Step 3: Code review
 
@@ -301,6 +342,13 @@ Check, in priority order:
 - Correctness — this matters most. Does the diff do what the task and commits say?
   Look for logic errors, unhandled edge cases and failure paths, and callers or
   contracts outside the diff that the change breaks.
+  The worker task often spans several phases, each merged on its own: this branch
+  may be one of them, with earlier phases already merged and later ones still to
+  come. Work the task leaves for a later phase is not a defect. Judge what this
+  branch does and its commits claim; missing scope is a finding only when a commit
+  or a document claims it is done. A task title that no longer matches the branch
+  (it is set once, when the worker starts) is not a finding either: review the
+  branch on its commits.
 - Adherence to project rules (commit style, code patterns, scope discipline).
 - Security concerns and unnecessary complexity.
 - Documentation accuracy. For the project's agent quick-start (\`AGENTS.md\`, or
@@ -386,8 +434,14 @@ The verdict is one of:
 - \`FIXED\` — issues were found and fixed in the worktree
 - \`FAILED\` — issues were found but could not be fixed (explain above)
 
+FAILED is for a defect in this branch's own change that you could not fix, or a
+decision only its owner can make. It is not for a pre-existing or environmental
+test failure, nor for work the task leaves to a later phase.
+
 Your LAST line must START with the bare token (CLEAN, FIXED, or FAILED).
-Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`.
+Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`. After
+FAILED, give the blocker in one line (\`FAILED — <what blocks the merge>\`): the
+operator's alert leads with it.
 
 You are running headless. This process exits when your turn ends, so this
 single response IS your whole run. Never launch a command in the background:
@@ -449,7 +503,25 @@ If there are conflicts:
 - \`git add\` resolved files and \`git rebase --continue\`
 - If a conflict is truly unresolvable, abort the rebase and report FAILED
 
-## Step 2: Code review
+## Step 2: Run tests
+
+This project defines no checks command. Run the tests that cover the files
+this branch changes, plus any suite the project's docs name as its gate, in
+the FOREGROUND (never backgrounded: your process exits when this turn ends).
+
+If a test the branch broke fails, fix it and re-run.
+
+A failure this branch did not cause is not the branch's: a test that also fails
+on \`refs/remotes/origin/main\`, one that needs data, a service, or a dependency this machine
+lacks, or one that timed out or hung under machine load. Check before you
+blame the branch: re-run the test alone, and see whether it or the code it
+exercises is anything this branch touches. For such a failure, commit your
+review fixes anyway, name the failing
+tests and your evidence they are not this branch's in your response, and give
+the verdict the branch's own change earns. The project rule that tests must pass
+before committing applies to failures the branch causes.
+
+## Step 3: Code review
 
 Review the branch diff against the worker task and the project rules below.
 Check, in priority order:
@@ -457,6 +529,13 @@ Check, in priority order:
 - Correctness — this matters most. Does the diff do what the task and commits say?
   Look for logic errors, unhandled edge cases and failure paths, and callers or
   contracts outside the diff that the change breaks.
+  The worker task often spans several phases, each merged on its own: this branch
+  may be one of them, with earlier phases already merged and later ones still to
+  come. Work the task leaves for a later phase is not a defect. Judge what this
+  branch does and its commits claim; missing scope is a finding only when a commit
+  or a document claims it is done. A task title that no longer matches the branch
+  (it is set once, when the worker starts) is not a finding either: review the
+  branch on its commits.
 - Adherence to project rules (commit style, code patterns, scope discipline).
 - Security concerns and unnecessary complexity.
 - Documentation accuracy. For the project's agent quick-start (\`AGENTS.md\`, or
@@ -542,8 +621,14 @@ The verdict is one of:
 - \`FIXED\` — issues were found and fixed in the worktree
 - \`FAILED\` — issues were found but could not be fixed (explain above)
 
+FAILED is for a defect in this branch's own change that you could not fix, or a
+decision only its owner can make. It is not for a pre-existing or environmental
+test failure, nor for work the task leaves to a later phase.
+
 Your LAST line must START with the bare token (CLEAN, FIXED, or FAILED).
-Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`.
+Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`. After
+FAILED, give the blocker in one line (\`FAILED — <what blocks the merge>\`): the
+operator's alert leads with it.
 
 You are running headless. This process exits when your turn ends, so this
 single response IS your whole run. Never launch a command in the background:
@@ -576,7 +661,25 @@ If there are conflicts:
 - \`git add\` resolved files and \`git rebase --continue\`
 - If a conflict is truly unresolvable, abort the rebase and report FAILED
 
-## Step 2: Code review
+## Step 2: Run tests
+
+This project defines no checks command. Run the tests that cover the files
+this branch changes, plus any suite the project's docs name as its gate, in
+the FOREGROUND (never backgrounded: your process exits when this turn ends).
+
+If a test the branch broke fails, fix it and re-run.
+
+A failure this branch did not cause is not the branch's: a test that also fails
+on \`refs/remotes/origin/main\`, one that needs data, a service, or a dependency this machine
+lacks, or one that timed out or hung under machine load. Check before you
+blame the branch: re-run the test alone, and see whether it or the code it
+exercises is anything this branch touches. For such a failure, commit your
+review fixes anyway, name the failing
+tests and your evidence they are not this branch's in your response, and give
+the verdict the branch's own change earns. The project rule that tests must pass
+before committing applies to failures the branch causes.
+
+## Step 3: Code review
 
 Review the branch diff against the worker task and the project rules below.
 Check, in priority order:
@@ -584,6 +687,13 @@ Check, in priority order:
 - Correctness — this matters most. Does the diff do what the task and commits say?
   Look for logic errors, unhandled edge cases and failure paths, and callers or
   contracts outside the diff that the change breaks.
+  The worker task often spans several phases, each merged on its own: this branch
+  may be one of them, with earlier phases already merged and later ones still to
+  come. Work the task leaves for a later phase is not a defect. Judge what this
+  branch does and its commits claim; missing scope is a finding only when a commit
+  or a document claims it is done. A task title that no longer matches the branch
+  (it is set once, when the worker starts) is not a finding either: review the
+  branch on its commits.
 - Adherence to project rules (commit style, code patterns, scope discipline).
 - Security concerns and unnecessary complexity.
 - Documentation accuracy. For the project's agent quick-start (\`AGENTS.md\`, or
@@ -673,8 +783,14 @@ The verdict is one of:
 - \`FIXED\` — issues were found and fixed in the worktree
 - \`FAILED\` — issues were found but could not be fixed (explain above)
 
+FAILED is for a defect in this branch's own change that you could not fix, or a
+decision only its owner can make. It is not for a pre-existing or environmental
+test failure, nor for work the task leaves to a later phase.
+
 Your LAST line must START with the bare token (CLEAN, FIXED, or FAILED).
-Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`.
+Trailing commentary on that line is fine, e.g. \`CLEAN — ready to merge\`. After
+FAILED, give the blocker in one line (\`FAILED — <what blocks the merge>\`): the
+operator's alert leads with it.
 
 You are running headless. This process exits when your turn ends, so this
 single response IS your whole run. Never launch a command in the background:
