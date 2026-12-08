@@ -343,6 +343,7 @@ export const reviewIntroSection: PromptSection = { name: "intro", render: ... };
 export const reviewSpecWarningSection: PromptSection = { name: "spec-warning", render: ... };
 export const reviewRebaseStepSection: PromptSection = { name: "rebase-step", render: ... };
 export const reviewChecksStepSection: PromptSection = { name: "checks-step", render: ... };
+export const reviewProofStepSection: PromptSection = { name: "proof-step", render: ... };
 export const reviewCodeReviewStepSection: PromptSection = { name: "code-review-step", render: ... };
 export const reviewBranchInfoSection: PromptSection = { name: "branch-info", render: ... };
 export const reviewCommitsSection: PromptSection = { name: "commits", render: ... };
@@ -357,6 +358,7 @@ export const reviewSections: readonly PromptSection[] = [
   reviewSpecWarningSection,
   reviewRebaseStepSection,
   reviewChecksStepSection,
+  reviewProofStepSection,
   reviewCodeReviewStepSection,
   reviewBranchInfoSection,
   reviewCommitsSection,

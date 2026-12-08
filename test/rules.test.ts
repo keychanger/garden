@@ -179,6 +179,28 @@ describe("buildWorktreeRules", () => {
     expect(result).toContain("reviewer");
     expect(result).toContain("CI");
   });
+
+  it("asks a build worker to record what it observed, with or without a checks command", async () => {
+    // The reviewer's proof step re-runs what the worker records, so both
+    // prompts have to name the same two commit-message lines.
+    const { buildWorktreeRules } = await importRules();
+    for (const options of [undefined, { checksCommand: "npm test" }, { grow: { iteration: 1, maxIterations: 3 } }]) {
+      const result = buildWorktreeRules("test-branch", "main", options);
+      expect(result).toContain("Prove the change works, and record how.");
+      expect(result).toContain("`Verified:`");
+      expect(result).toContain("`Not verified:`");
+      expect(result).toContain("see the new test fail without the fix");
+    }
+  });
+
+  it("does not ask a designer or planner for proof of a change", async () => {
+    // Neither commits code: a designer's deliverable is a document and a
+    // planner's is a bead DAG, so there is no behavior to observe.
+    const { buildWorktreeRules } = await importRules();
+    for (const options of [{ designer: true }, { planner: true }]) {
+      expect(buildWorktreeRules("test-branch", "main", options)).not.toContain("Verified:");
+    }
+  });
 });
 
 describe("buildWorktreeRules — grow workflow", () => {

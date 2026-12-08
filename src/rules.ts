@@ -105,7 +105,12 @@ Full mechanics: \`.claude/skills/done/SKILL.md\` and \`.claude/skills/blocked/SK
     ? `\n\n**Run checks before you push.** Run \`garden checks\` from anywhere in your worktree. It executes this project's checks command (\`${options.checksCommand}\`) under a machine-wide concurrency gate, so a "waiting for a free checks slot" line means queued, not hung. Push only when it passes: the reviewer and CI run the same suite, so broken state you push costs a reviewer fix pass and a red CI run.`
     : "";
 
-  const baseWithChecks = base + checksParagraph;
+  // Checks show nothing else broke; they do not show the change does what was
+  // asked. The record goes in the commit message because that is what the
+  // reviewer reads and what survives the merge (see `reviewProofStepSection`).
+  const proofParagraph = `\n\n**Prove the change works, and record how.** Passing checks shows nothing else broke; it does not show your change does what was asked. Before you push, observe the changed behavior yourself: run the command, drive the feature, reproduce the bug and watch it stop. For a bug fix, see the new test fail without the fix. Record it in the commit message on a \`Verified:\` line, saying what you ran and what you saw, because the reviewer re-runs it. If you could not observe it (the sandbox blocks it, it needs a service this machine lacks), write \`Not verified:\` and the reason instead: a stated gap tells the reviewer where to look, and a claim you did not run is worse than none. A change with no behavior to observe (docs, comments, a rename) needs neither line.`;
+
+  const buildBase = base + checksParagraph + proofParagraph;
 
   const workflowOpts = [options?.grow, options?.designer, options?.planner].filter(Boolean);
   if (workflowOpts.length > 1) {
@@ -123,7 +128,7 @@ Full mechanics: \`.claude/skills/done/SKILL.md\` and \`.claude/skills/blocked/SK
     // overrides it. The precise bd command spellings live in the seed message
     // (buildPlannerSeed) — the one source intake controls per epic — so this
     // fragment deliberately names the posture, not the commands. The checks
-    // paragraph is dropped (`base`, not `baseWithChecks`): a planner runs no
+    // paragraph is dropped (`base`, not `buildBase`): a planner runs no
     // checks.
     const plannerExtras = `## Planner workflow (decompose, do not build)
 
@@ -146,7 +151,7 @@ Full mechanics: \`.claude/skills/done/SKILL.md\` and \`.claude/skills/blocked/SK
     // delete the global rules.md "make your best judgment and proceed" line, so
     // it counter-instructs it explicitly. The checks paragraph is dropped
     // entirely (a designer runs no checks) by returning `base`, not
-    // `baseWithChecks`.
+    // `buildBase`.
     const designerExtras = `## Designer workflow (design, do not build)
 
 **You are a designer. Your deliverable is a DESIGN ARTIFACT (a document), not code.** This inverts the delivery and turn-ending guidance above (push when complete, the \`done\` skill, auto-continue after the merge) — that guidance is for build workers. It also overrides the global rule "make your best judgment and proceed": for design, a wrong first guess wastes far more than a clarifying question. See the \`designer\` skill — \`.claude/skills/designer/SKILL.md\`, bundled in this worktree; read the file directly if your harness does not load skills on its own — for the full four-phase method. The operator's design brief arrives as their first message in this pane (unless it was already inlined in a plant-time seed message); when it does, start the pipeline — frame, then options + questions, then pause at the gate.
@@ -174,8 +179,8 @@ Full mechanics: \`.claude/skills/done/SKILL.md\` and \`.claude/skills/blocked/SK
 
 **Termination.** When nothing material remains, write \`.garden-done\` at your worktree root before ending your turn so the loop terminates instead of consuming another iteration. The loop also ends after ${maxIterations} iterations regardless. Append a one-line entry to \`.garden/grow-log.md\` describing what you did this iteration (one line, ~80 chars). The next iteration sees this file and uses it to avoid repeating work.`;
 
-    return `${baseWithChecks}\n\n${growExtras}`;
+    return `${buildBase}\n\n${growExtras}`;
   }
 
-  return baseWithChecks;
+  return buildBase;
 }
