@@ -1189,6 +1189,19 @@ export function isWorktreeDirty(wtPath: string): boolean | null {
   }
 }
 
+// Every path with uncommitted changes: tracked files that differ from HEAD,
+// staged or not, and untracked files that are not gitignored (the set
+// isWorktreeDirty's `git status --porcelain` sees). Null when git fails.
+export function listUncommittedPaths(wtPath: string): string[] | null {
+  try {
+    const tracked = nameList(wtPath, ["diff", "--name-only", "-z", "HEAD"]);
+    const untracked = nameList(wtPath, ["ls-files", "--others", "--exclude-standard", "-z"]);
+    return [...new Set([...tracked, ...untracked])];
+  } catch {
+    return null;
+  }
+}
+
 // The git repo the RUNNING garden build was compiled from, or null when the
 // binary is not running out of a checkout. Resolved from argv[1] rather than
 // the registered "garden" project: the install is what went stale, and it is

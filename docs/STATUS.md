@@ -1036,7 +1036,15 @@ run garden's hook dispatcher, `dist/hook.js <event>`
   it was set on (a later turn dirties the worktree; that turn's dirty
   `Stop` skips re-arming but cannot unset the stale flag),
   `handleWorking` re-checks cleanliness at the launch point and defers —
-  leaving `pendingReviewAt` set — until the tree is provably clean. If
+  leaving `pendingReviewAt` set — until the tree is provably clean.
+  A reviewer that ends without a verdict and leaves uncommitted changes
+  behind is the case where nothing will clear the tree: every retry of
+  that review (the transient, quota and unparseable ladders) re-queues
+  behind this recheck and defers on every poke. The poll that reads the
+  reviewer's exit therefore raises a warn alert
+  (`review-left-dirty:<project>:<worker>`) listing the uncommitted paths,
+  whichever retry or park follows; garden neither commits nor discards
+  them. If
   instead there are no commits ahead, `.garden-done` is present
   (invariant 4 path 2) and the worktree is provably clean (the same
   `git status --porcelain` check, a check that cannot run counting as

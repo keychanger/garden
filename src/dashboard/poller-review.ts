@@ -22,6 +22,7 @@ import { CLEAR_HOLISTIC, FRESH_RESOLVE_CYCLE, FRESH_REVIEW_CYCLE } from "./cycle
 import {
   abortRebase, fetchBaseBranch, forcePushBranch, getBranchHeadSha, getCommitSummary, getRemoteTrackingSha,
   getReviewFixNumstat, hasCommitsAhead, getChangedFilesNoRenames, hasRebaseInProgress, isWorktreeDirty,
+  listUncommittedPaths,
 } from "./git.js";
 import { gitTimedOut } from "./git-exec.js";
 import { getWorkflow } from "./workflows/index.js";
@@ -447,6 +448,8 @@ export function handleReviewing(
     return true;
   }
 
+  alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
+
   // Reviewer output is unparseable. If the tail matches an Anthropic API
   // error (5xx / 429 / overloaded_error / rate_limit_error) AND the reviewer
   // didn't commit anything (head not advanced past preReviewSha), treat it as
@@ -559,6 +562,35 @@ export function handleReviewing(
     });
   }
   return handleUnparseableReview(projectName, projectPath, entry, effectiveReviewerHarness, transientSource);
+}
+
+// Every retry of a verdict-less review re-queues it behind handleWorking's
+// clean-tree gate, which defers it on every poke while uncommitted edits stay
+// in the worktree, and parking in `failing` leaves them there too. On
+// vast-sure-jay (2026-12-08) a reviewer left five edited files uncommitted
+// and an empty result; the retry waited 20+ minutes with the row reading
+// "dirty tree" and nothing in alerts. A worker edit made during the review
+// has already cancelled it above, so the worker's own work-in-progress does
+// not reach this check.
+function alertIfReviewerLeftTreeDirty(projectName: string, entry: WorkerEntry, wtPath: string): void {
+  const paths = listUncommittedPaths(wtPath);
+  if (!paths || paths.length === 0) return;
+  const shown = paths.slice(0, 5).join(", ");
+  const more = paths.length > 5 ? ` (+${paths.length - 5} more)` : "";
+  log.warn("poller", "reviewer ended without a verdict on a dirty worktree", {
+    worker: entry.name,
+    data: { project: projectName, paths },
+  });
+  addAlert({
+    level: "warn",
+    source: "review",
+    project: projectName,
+    worker: entry.name,
+    message: `Review for worker ${entry.name} ended without a verdict and left uncommitted changes `
+      + `in the worktree: ${shown}${more}. No review launches over uncommitted changes: `
+      + `commit or discard them before the review can run again.`,
+    dedupKey: `review-left-dirty:${projectName}:${entry.name}`,
+  });
 }
 
 // Verdict handler for the interposed whole-task final review (holisticFinalActive).

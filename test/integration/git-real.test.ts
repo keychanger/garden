@@ -690,6 +690,29 @@ describe("postMerge churn revert (real git)", () => {
   });
 });
 
+describe("listUncommittedPaths (real git)", () => {
+  it("lists staged, unstaged and untracked paths, and nothing gitignored", async () => {
+    const { listUncommittedPaths, isWorktreeDirty } = await import("../../src/dashboard/git.js");
+    expect(listUncommittedPaths(env.repoPath)).toEqual([]);
+    expect(isWorktreeDirty(env.repoPath)).toBe(false);
+
+    fs.writeFileSync(path.join(env.repoPath, ".git", "info", "exclude"), "ignored.log\n");
+    fs.writeFileSync(path.join(env.repoPath, "README.md"), "edited, unstaged\n");
+    fs.writeFileSync(path.join(env.repoPath, "staged.ts"), "new and staged\n");
+    git(env.repoPath, "add", "staged.ts");
+    fs.mkdirSync(path.join(env.repoPath, "src"));
+    fs.writeFileSync(path.join(env.repoPath, "src", "new file.ts"), "untracked\n");
+    fs.writeFileSync(path.join(env.repoPath, "ignored.log"), "ignored\n");
+
+    expect(listUncommittedPaths(env.repoPath)?.sort()).toEqual(["README.md", "src/new file.ts", "staged.ts"]);
+  });
+
+  it("returns null when the path is not a git worktree", async () => {
+    const { listUncommittedPaths } = await import("../../src/dashboard/git.js");
+    expect(listUncommittedPaths(path.join(env.home, "missing"))).toBeNull();
+  });
+});
+
 // The merge queue cleans a worker's worktree before it rebases. What is there
 // is normally the reviewer's leftovers, but an edit the worker made through a
 // channel no hook reports (a `!` shell command, the operator's editor, a

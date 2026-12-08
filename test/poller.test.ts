@@ -239,6 +239,7 @@ vi.mock("../src/dashboard/git.js", () => ({
   getCommitSummary: vi.fn(() => "abc123 fix something"),
   hasCommitsAhead: vi.fn(() => true),
   isWorktreeDirty: vi.fn(() => false),
+  listUncommittedPaths: vi.fn(() => [] as string[] | null),
   listModifiedTrackedFiles: vi.fn(() => [] as string[]),
   revertChurn: vi.fn(() => [] as string[]),
   getNewCommitSummary: vi.fn(() => "def456 address review feedback"),
@@ -339,7 +340,7 @@ import {
   fastForwardBase,
   getChangedFiles, getChangedFilesNoRenames, getChangedFilesBetween, getHeadSubject, readCommittedFiles, fetchBaseBranch,
   getCommitSummary, hasCommitsAhead, getNewCommitSummary, getDiffAgainstBase, getDiffStat,
-  isWorktreeDirty,
+  isWorktreeDirty, listUncommittedPaths,
   listModifiedTrackedFiles, revertChurn,
   syncWorktreeToRemote,
   ensureNoRebaseInProgress, hasRebaseInProgress, isAncestor, getUnmergedFiles,
@@ -430,6 +431,7 @@ beforeEach(() => {
   vi.mocked(getCommitSummary).mockReturnValue("abc123 fix something");
   vi.mocked(hasCommitsAhead).mockReturnValue(true);
   vi.mocked(isWorktreeDirty).mockReturnValue(false);
+  vi.mocked(listUncommittedPaths).mockReturnValue([]);
   vi.mocked(getNewCommitSummary).mockReturnValue("def456 address review feedback");
   vi.mocked(sweepGhostEntries).mockReturnValue(false);
   vi.mocked(tryGetProject).mockReturnValue({ path: "/repo/myproject", checks: undefined } as ReturnType<typeof tryGetProject>);
@@ -2987,6 +2989,82 @@ describe("poll — reviewing state (async)", () => {
     expect(updateWorkerFields).not.toHaveBeenCalledWith("myproject", "bold-ash",
       expect.objectContaining({ prState: "failing" }),
     );
+  });
+
+  it("alerts when a verdict-less reviewer leaves uncommitted edits the retry cannot launch over", () => {
+    // vast-sure-jay, 2026-12-08: the reviewer edited five tracked files, left
+    // them uncommitted and ended with an empty result. The no-commit retry
+    // re-queued the review, and every later poll deferred it on the dirty tree
+    // for 20+ minutes with no alert.
+    const uncommitted = ["DESIGN.md", "rules.md", "src/dashboard/prompts.ts",
+      "test/prompts.test.ts", "test/__snapshots__/prompts.test.ts.snap"];
+    registryMock._setEntries("myproject", [
+      makeWorker({
+        prState: "reviewing",
+        agentStatus: "idle",
+        reviewWindowName: "_myproject-review-bold-ash",
+        reviewStartedAt: Date.now() - 12 * 60_000,
+        lastSeenSha: "abc123",
+        preReviewSha: "abc123",
+      }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) => !name.includes("-review-"));
+    vi.mocked(fs.existsSync).mockImplementation((p: unknown) => String(p).includes("review-result"));
+    vi.mocked(fs.readFileSync).mockImplementation((p: unknown) =>
+      String(p).includes("review-result") ? "" : "{}");
+    vi.mocked(isWorktreeDirty).mockReturnValue(true);
+    vi.mocked(listUncommittedPaths).mockReturnValue(uncommitted);
+
+    poll("myproject");
+
+    expect(findWorkerByName("myproject", "bold-ash")).toMatchObject({
+      prState: "working", pendingReviewAt: expect.any(Number), unparseableRetryCount: 1,
+    });
+    const leftDirty = { dedupKey: "review-left-dirty:myproject:bold-ash" };
+    expect(addAlert).toHaveBeenCalledTimes(1);
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      ...leftDirty, level: "warn", worker: "bold-ash",
+      message: expect.stringContaining("DESIGN.md, rules.md, src/dashboard/prompts.ts, test/prompts.test.ts, "
+        + "test/__snapshots__/prompts.test.ts.snap"),
+    }));
+
+    // The retry's backoff has passed; each later poll defers on the dirty tree,
+    // which the deferral exists to do, and repeats no alert of its own.
+    vi.mocked(addAlert).mockClear();
+    vi.mocked(newDashboardWindow).mockClear();
+    updateWorkerFields("myproject", "bold-ash", { reviewRetryAt: Date.now() - 1 });
+    poll("myproject");
+    poll("myproject");
+
+    expect(newDashboardWindow).not.toHaveBeenCalled();
+    expect(findWorkerByName("myproject", "bold-ash")).toMatchObject({
+      prState: "working", pendingReviewAt: expect.any(Number), reviewBlockedReason: "dirty",
+    });
+    expect(addAlert).not.toHaveBeenCalled();
+  });
+
+  it("raises no left-dirty alert when the verdict-less reviewer left the tree clean", () => {
+    registryMock._setEntries("myproject", [
+      makeWorker({
+        prState: "reviewing",
+        reviewWindowName: "_myproject-review-bold-ash",
+        reviewStartedAt: Date.now() - 12 * 60_000,
+        lastSeenSha: "abc123",
+        preReviewSha: "abc123",
+      }),
+    ]);
+    vi.mocked(windowExists).mockImplementation((name: string) => !name.includes("-review-"));
+    vi.mocked(fs.existsSync).mockImplementation((p: unknown) => String(p).includes("review-result"));
+    vi.mocked(fs.readFileSync).mockImplementation((p: unknown) =>
+      String(p).includes("review-result") ? "" : "{}");
+    vi.mocked(listUncommittedPaths).mockReturnValue([]);
+
+    poll("myproject");
+
+    expect(findWorkerByName("myproject", "bold-ash")).toMatchObject({ unparseableRetryCount: 1 });
+    expect(addAlert).not.toHaveBeenCalledWith(expect.objectContaining({
+      dedupKey: "review-left-dirty:myproject:bold-ash",
+    }));
   });
 
   it("auto-retries a SECOND no-commit unparseable verdict before failing (budget 2, not 1)", () => {
