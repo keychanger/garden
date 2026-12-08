@@ -1044,7 +1044,16 @@ run garden's hook dispatcher, `dist/hook.js <event>`
   reviewer's exit therefore raises a warn alert
   (`review-left-dirty:<project>:<worker>`) listing the uncommitted paths,
   whichever retry or park follows; garden neither commits nor discards
-  them. If
+  them. The message says to read the diff before committing, because the
+  review prompt's proof step restores the base's version of source files
+  into the worktree and a reviewer stopped there leaves them behind. The
+  whole-task final review has no retry to stall, since a verdict-less
+  pass with no commit finalizes `done`, but it raises the same alert
+  under `holistic-left-dirty:<project>:<worker>` so the leftover edits in
+  a finished worker's tree are not silent. A verdict-less resolver or
+  ci-fix agent needs neither: the merge queue saves and discards the
+  unstaged changes a resolver left before it rebases, and a ci-fix retry launches without a
+  clean-tree gate. If
   instead there are no commits ahead, `.garden-done` is present
   (invariant 4 path 2) and the worktree is provably clean (the same
   `git status --porcelain` check, a check that cannot run counting as

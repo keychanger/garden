@@ -574,24 +574,39 @@ export function handleReviewing(
 // "dirty tree" and nothing in alerts. A worker edit made during the review
 // has already cancelled it above, so the worker's own work-in-progress does
 // not reach this check.
-function alertIfReviewerLeftTreeDirty(projectName: string, entry: WorkerEntry, wtPath: string): void {
+//
+// The whole-task final review has no retry to stall: with no verdict and no
+// commit it finalizes `done`, leaving a half-applied cross-phase fix in a
+// finished worker's tree, so it gets the same alert with its own ending.
+//
+// The per-phase message warns about the diff because the proof step
+// (reviewProofStepSection) has the reviewer restore the base's version of
+// source files into the worktree; a reviewer stopped there leaves them looking
+// like review fixes, and committing them would revert the branch's change.
+function alertIfReviewerLeftTreeDirty(
+  projectName: string, entry: WorkerEntry, wtPath: string, kind: "review" | "holistic" = "review",
+): void {
   const paths = listUncommittedPaths(wtPath);
   if (!paths || paths.length === 0) return;
   const shown = paths.slice(0, 5).join(", ");
   const more = paths.length > 5 ? ` (+${paths.length - 5} more)` : "";
   log.warn("poller", "reviewer ended without a verdict on a dirty worktree", {
     worker: entry.name,
-    data: { project: projectName, paths },
+    data: { project: projectName, kind, paths },
   });
+  const left = `ended without a verdict and left uncommitted changes in the worktree: ${shown}${more}.`;
   addAlert({
     level: "warn",
     source: "review",
     project: projectName,
     worker: entry.name,
-    message: `Review for worker ${entry.name} ended without a verdict and left uncommitted changes `
-      + `in the worktree: ${shown}${more}. No review launches over uncommitted changes: `
-      + `commit or discard them before the review can run again.`,
-    dedupKey: `review-left-dirty:${projectName}:${entry.name}`,
+    message: kind === "holistic"
+      ? `Holistic review for worker ${entry.name} ${left} The worker is done with them still there: `
+        + `commit or discard them.`
+      : `Review for worker ${entry.name} ${left} No review launches over uncommitted changes: `
+        + `commit or discard them before the review can run again. Read the diff before committing: `
+        + `the reviewer's proof drill puts the base's version of source files in the worktree.`,
+    dedupKey: `${kind}-left-dirty:${projectName}:${entry.name}`,
   });
 }
 
@@ -742,6 +757,7 @@ function handleHolisticFinalReview(
     log.warn("poller", "holistic verdict unparseable; finalizing done", {
       worker: entry.name, data: { project: projectName },
     });
+    alertIfReviewerLeftTreeDirty(projectName, entry, wtPath, "holistic");
   } else {
     log.info("poller", "holistic review complete", {
       worker: entry.name, data: { project: projectName, verdict: review.verdict },

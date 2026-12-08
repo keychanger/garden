@@ -3039,6 +3039,11 @@ describe("poll — reviewing state (async)", () => {
       message: expect.stringContaining("DESIGN.md, rules.md, src/dashboard/prompts.ts, test/prompts.test.ts, "
         + "test/__snapshots__/prompts.test.ts.snap"),
     }));
+    // Uncommitted paths after a per-phase review can be the base's source that
+    // the proof drill restores, and committing those would undo the fix.
+    expect(vi.mocked(addAlert).mock.calls[0]![0].message).toContain(
+      "Read the diff before committing: the reviewer's proof drill puts the base's version of source files in the worktree.",
+    );
 
     // The retry's backoff has passed; each later poll defers on the dirty tree,
     // which the deferral exists to do, and repeats no alert of its own.
@@ -3696,6 +3701,40 @@ describe("poll — holistic final review (interposed whole-task review)", () => 
     expect(after.prState).toBe("done");
     expect(after.holisticFinalActive).toBeUndefined();
     expect(after.holisticReviewedThroughMergeCount).toBe(3);
+  });
+
+  it("fix mode, no verdict: alerts when the reviewer left uncommitted edits, and still finalizes done", () => {
+    // The best-effort finalize is right for a task whose phases already merged,
+    // but the half-applied cross-phase fix then sits in a `done` worker's tree
+    // with nothing but a log line: the same leftover that stalled
+    // vast-sure-jay's per-phase retry on 2026-12-08, minus the stall.
+    setHolistic({ holisticReviewMode: "fix", preReviewSha: "abc123" });
+    reviewResult("");
+    vi.mocked(listUncommittedPaths).mockReturnValue(["src/a.ts", "test/a.test.ts"]);
+
+    poll("myproject");
+
+    expect(registryMock.findWorkerByName("myproject", "bold-ash")!.prState).toBe("done");
+    expect(addAlert).toHaveBeenCalledTimes(1);
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      level: "warn", worker: "bold-ash",
+      dedupKey: "holistic-left-dirty:myproject:bold-ash",
+      message: expect.stringContaining("src/a.ts, test/a.test.ts"),
+    }));
+    expect(vi.mocked(addAlert).mock.calls[0]![0].message).toContain("is done with them still there");
+  });
+
+  it("fix mode: raises no left-dirty alert for a clean tree or a reviewer that gave its verdict", () => {
+    setHolistic({ holisticReviewMode: "fix", preReviewSha: "abc123" });
+    reviewResult("");
+    poll("myproject");
+    expect(addAlert).not.toHaveBeenCalled();
+
+    setHolistic({ holisticReviewMode: "fix", preReviewSha: "abc123" });
+    reviewResult("No cross-phase defects.\nCLEAN");
+    vi.mocked(listUncommittedPaths).mockReturnValue(["coverage.tmp"]);
+    poll("myproject");
+    expect(addAlert).not.toHaveBeenCalled();
   });
 
   it("fix mode: forwards the reviewer's non-blocking notes and still finalizes done", () => {
