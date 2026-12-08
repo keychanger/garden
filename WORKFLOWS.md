@@ -1654,9 +1654,11 @@ worker otherwise never gets.
 
 Launch is a routine lifecycle beat — `holisticReview` defaults to `fix`, so a
 review fires on nearly every multi-phase `done`. It is logged (`garden logs`,
-source `poller`) but does NOT raise an operator alert; only the shadow-mode
-findings and a `FAILED` verdict (an unfixable cross-phase defect → `failing`)
-warrant one.
+source `poller`) but does NOT raise an operator alert. Shadow-mode findings,
+a `FAILED` verdict (an unfixable cross-phase defect → `failing`), and uncommitted
+edits left by a fix-mode pass with no verdict and no commit warrant alerts.
+That last outcome still finalizes `done`; its `holistic-left-dirty` alert names
+the paths so the operator can inspect the unfinished edits before cleanup.
 
 ### Verdict handling (`handleHolisticFinalReview`, `poller-review.ts`)
 
