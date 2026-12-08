@@ -203,6 +203,15 @@ describe("buildReviewPrompt — initial review", () => {
     expect(result).toContain("confirm `git status` is clean before");
   });
 
+  it("preserves check fixes before the proof drill and rebuilds the code under test", () => {
+    const result = buildReviewPrompt("myproject", "/repo/myproject", "main", makeEntry())!;
+    const saveAt = result.indexOf("commit any fixes from the checks step");
+    expect(saveAt).toBeGreaterThan(-1);
+    expect(saveAt).toBeLessThan(result.indexOf("git restore --source"));
+    expect(result).toContain("Rebuild any generated code the test uses after each restore");
+    expect(result).toContain("confirm the test passes with the fix restored");
+  });
+
   it("includes worker task", () => {
     const result = buildReviewPrompt("myproject", "/repo/myproject", "main", makeEntry({ task: "refactor dashboard" }));
     expect(result).toContain("refactor dashboard");

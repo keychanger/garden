@@ -94,6 +94,12 @@ in `<project>/.garden/rules.md` can extend or override these.
 
 - All tests must pass before committing. Run the full test suite, not just your new tests.
 - Test behavior, not implementation.
+- Build workers (default and grow) record a direct observation of changed behavior
+  in a `Verified:` commit-message line: what ran and what happened. If the machine
+  or sandbox prevents observation, use `Not verified:` with the reason. Changes
+  with no observable behavior need neither line. Per-phase reviewers re-run that
+  proof; a missing or locally unrunnable claim is not itself a defect. See
+  DESIGN.md "Proof of the change" for the worker/reviewer protocol.
 - Add tests for new functionality. Update tests for changed functionality. If you change
   how a function behaves, its tests must reflect the new behavior. Leaving stale tests
   is a bug.

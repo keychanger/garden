@@ -179,10 +179,15 @@ only what exercises this branch's change.
   If you see something different, the change does not do what it claims: treat
   that as a correctness finding in the next step.
 - A bug fix that adds or changes a test for the bug — confirm the test fails
-  without the fix. Put the base's version of the fixed source files in the working
-  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`), run that test
-  alone, and see it fail for the reason the commit gives. Then restore the files
-  (\`git restore --worktree -- <paths>\`) and confirm \`git status\` is clean before
+  without the fix. First commit any fixes from the checks step with a \`review: \`
+  prefix and confirm the worktree is clean; never discard uncommitted work.
+  Put the base's version of the fixed source files in the working
+  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`).
+  Rebuild any generated code the test uses after each restore. Run that test
+  alone, and see it fail for the reason the commit gives, not a setup or import
+  error. Then restore the files (\`git restore --worktree -- <paths>\`), rebuild,
+  and confirm the test passes with the fix restored. Finally,
+  confirm \`git status\` is clean before
   you go on. A test that passes without the fix does not test it: correct the test
   in the next step.
 - \`Not verified:\`, or no line at all on a change with behavior to observe — make
@@ -373,10 +378,15 @@ only what exercises this branch's change.
   If you see something different, the change does not do what it claims: treat
   that as a correctness finding in the next step.
 - A bug fix that adds or changes a test for the bug — confirm the test fails
-  without the fix. Put the base's version of the fixed source files in the working
-  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`), run that test
-  alone, and see it fail for the reason the commit gives. Then restore the files
-  (\`git restore --worktree -- <paths>\`) and confirm \`git status\` is clean before
+  without the fix. First commit any fixes from the checks step with a \`review: \`
+  prefix and confirm the worktree is clean; never discard uncommitted work.
+  Put the base's version of the fixed source files in the working
+  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`).
+  Rebuild any generated code the test uses after each restore. Run that test
+  alone, and see it fail for the reason the commit gives, not a setup or import
+  error. Then restore the files (\`git restore --worktree -- <paths>\`), rebuild,
+  and confirm the test passes with the fix restored. Finally,
+  confirm \`git status\` is clean before
   you go on. A test that passes without the fix does not test it: correct the test
   in the next step.
 - \`Not verified:\`, or no line at all on a change with behavior to observe — make
@@ -587,10 +597,15 @@ only what exercises this branch's change.
   If you see something different, the change does not do what it claims: treat
   that as a correctness finding in the next step.
 - A bug fix that adds or changes a test for the bug — confirm the test fails
-  without the fix. Put the base's version of the fixed source files in the working
-  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`), run that test
-  alone, and see it fail for the reason the commit gives. Then restore the files
-  (\`git restore --worktree -- <paths>\`) and confirm \`git status\` is clean before
+  without the fix. First commit any fixes from the checks step with a \`review: \`
+  prefix and confirm the worktree is clean; never discard uncommitted work.
+  Put the base's version of the fixed source files in the working
+  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`).
+  Rebuild any generated code the test uses after each restore. Run that test
+  alone, and see it fail for the reason the commit gives, not a setup or import
+  error. Then restore the files (\`git restore --worktree -- <paths>\`), rebuild,
+  and confirm the test passes with the fix restored. Finally,
+  confirm \`git status\` is clean before
   you go on. A test that passes without the fix does not test it: correct the test
   in the next step.
 - \`Not verified:\`, or no line at all on a change with behavior to observe — make
@@ -772,10 +787,15 @@ only what exercises this branch's change.
   If you see something different, the change does not do what it claims: treat
   that as a correctness finding in the next step.
 - A bug fix that adds or changes a test for the bug — confirm the test fails
-  without the fix. Put the base's version of the fixed source files in the working
-  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`), run that test
-  alone, and see it fail for the reason the commit gives. Then restore the files
-  (\`git restore --worktree -- <paths>\`) and confirm \`git status\` is clean before
+  without the fix. First commit any fixes from the checks step with a \`review: \`
+  prefix and confirm the worktree is clean; never discard uncommitted work.
+  Put the base's version of the fixed source files in the working
+  tree (\`git restore --source refs/remotes/origin/main --worktree -- <paths>\`).
+  Rebuild any generated code the test uses after each restore. Run that test
+  alone, and see it fail for the reason the commit gives, not a setup or import
+  error. Then restore the files (\`git restore --worktree -- <paths>\`), rebuild,
+  and confirm the test passes with the fix restored. Finally,
+  confirm \`git status\` is clean before
   you go on. A test that passes without the fix does not test it: correct the test
   in the next step.
 - \`Not verified:\`, or no line at all on a change with behavior to observe — make
