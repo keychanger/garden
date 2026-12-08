@@ -29,13 +29,16 @@ What was measured in a worker sandbox on the operator's machine (macOS, tmux
   and the real-tmux case in `logs-resize`). Each probes for a server and skips
   when none starts.
 - Those tests do run before merge, on CI. CI is `ubuntu-latest` with whatever
-  tmux the runner image ships and no install step of its own, so they run
-  after the review, on a different tmux than the operator's. A ci-fix agent
+  tmux the runner image ships and no install step of its own. Pushes trigger
+  CI independently of review; the merge gate checks its result after review.
+  It runs on a different tmux than the operator's. A ci-fix agent
   sent to repair one is in the same sandbox and cannot reproduce it either.
-- No test stands up a whole dashboard. The seven drive raw `tmux -L <name>`
-  commands at one mechanism each. Garden's own tmux helpers (`tmux.ts`) are
-  inert under the test runner and call bare `tmux` against the fixed session
-  name `garden-dashboard`.
+- No test stands up a whole dashboard. The seven drive raw `tmux` commands
+  at one mechanism each, using `-L <name>` for their availability probes
+  and either `-L` or explicit `-S` paths for the test servers. Garden's own
+  mutating tmux helpers (`tmux.ts`) are inert under the test runner; read-only
+  helpers still run. Dashboard helpers call bare `tmux` against the fixed
+  session name `garden-dashboard`.
 
 So there are two gaps, and the second sits on the first:
 
@@ -54,8 +57,8 @@ that server to be the live one.
 
 Two facts make this sharper:
 
-- The skipped tests use `tmux -L <name>`, which puts the socket in
-  `$TMUX_TMPDIR/tmux-<uid>/`, by default the same directory as the live
+- The skipped tests' availability probes use `tmux -L <name>`, which puts
+  the socket in `$TMUX_TMPDIR/tmux-<uid>/`, by default the same directory as the live
   socket. Unblocking sockets "for the tests" without moving them would grant
   the directory that holds the one socket that must stay out of reach.
 - Every worker sandbox can already write `/tmp`, and so can delete the live
@@ -65,7 +68,8 @@ Two facts make this sharper:
 
 ## What the sandbox offers
 
-From the Claude Code sandboxing docs and the open-source sandbox runtime, as
+From the [Claude Code settings reference](https://code.claude.com/docs/en/settings-reference#sandboxnetworkallowunixsockets)
+and the [open-source sandbox runtime](https://github.com/anthropics/sandbox-runtime/blob/main/src/sandbox/macos-sandbox-utils.ts), as
 read on 2026-12-08. The first two rows are documented; the third is inferred
 from the runtime's source on its main branch and is not confirmed for the
 build installed here.
@@ -85,10 +89,11 @@ worker keeps today's behavior until someone measures it.
 
 **A. Scoped socket grant.** Garden gives a worker one private directory, lists
 it in that worker's `allowUnixSockets`, and points `TMUX_TMPDIR` at it in the
-worker's environment. The seven tests stop skipping in the worker and the
-reviewer, on the operator's own tmux. Small: one directory, two settings
-lines, one env var. All of its risk is in whether the grant can be bent
-toward the live socket (Phase 0).
+worker's environment. After their explicit socket paths also move beneath
+that directory, the seven tests can run in the worker and the reviewer, on
+the operator's own tmux. The grant needs one directory, two settings lines,
+and one env var, plus those test-path changes. Its security gate is whether
+the grant can be bent toward the live socket (Phase 0).
 
 **B. Run the tmux tests outside the sandbox.** The poller, unsandboxed, runs
 the suite before review. Rejected: it executes worker-written test code as
@@ -120,8 +125,12 @@ has been lived with. C stays as the backstop either way.
 - **The environment.** `TMUX_TMPDIR=<that directory>` in the worker's and its
   reviewer's environment. `tmux -L` then lands there. The worker's own pane
   still has `$TMUX` naming the live socket, which the sandbox keeps denying.
-  All six test files already resolve their socket directory from
-  `TMUX_TMPDIR`.
+  All six test files' availability probes already honor `TMUX_TMPDIR`.
+  The test bodies in `title-hook`, `tmux-literal`, and `pty-failure-capture`
+  still create explicit socket paths under `/tmp`; `status-focus` uses a
+  Python temporary directory. Those paths, including the pty test's victim
+  server, must move beneath the granted directory too. Otherwise the probes
+  pass but the test bodies remain blocked.
 - **Opt-in per project.** A project key, `sandboxPrivateTmux` (default
   false), beside `sandboxAllowLocalBinding`. Only garden tests tmux; no other
   project's sandbox should grow for it. Headless launches regenerate their
@@ -163,7 +172,8 @@ results: the semantics were read from source, not from a contract.
 ## Phases after the spike
 
 1. **The grant.** The directory, the two settings entries, `TMUX_TMPDIR`, the
-   `sandboxPrivateTmux` key, cleanup, and a test that builds the settings and
+   `sandboxPrivateTmux` key, cleanup, relocation of the explicit test socket
+   paths described above, and a test that builds the settings and
    asserts the directory is the only socket entry. Turn it on for garden.
    Deliverable: `garden checks` in a new worker reports seven fewer skips.
 2. **Keep the escape probes as tests.** Probes 2 to 4 become real tests that
