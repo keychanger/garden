@@ -2403,9 +2403,13 @@ describe("poll — reviewing state (async)", () => {
         ? "Reviewing…\nYou've hit your session limit · resets 3:40pm (America/Denver)"
         : "{}");
     vi.mocked(getBranchHeadSha).mockReturnValue("pre456"); // reviewer did NOT advance HEAD
+    vi.mocked(listUncommittedPaths).mockReturnValue(["unfinished.ts"]);
 
     poll("myproject");
 
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      dedupKey: "review-left-dirty:myproject:bold-ash",
+    }));
     expect(forcePushBranch).not.toHaveBeenCalled();
     expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
       expect.objectContaining({
@@ -2591,9 +2595,13 @@ describe("poll — reviewing state (async)", () => {
     // nor the worker-push recovery path fires — only the transient path can.
     vi.mocked(getBranchHeadSha).mockReturnValue("pre456");
     vi.mocked(getRemoteTrackingSha).mockReturnValue("abc123");
+    vi.mocked(listUncommittedPaths).mockReturnValue(["unfinished.ts"]);
 
     poll("myproject");
 
+    expect(addAlert).toHaveBeenCalledWith(expect.objectContaining({
+      dedupKey: "review-left-dirty:myproject:bold-ash",
+    }));
     expect(forcePushBranch).not.toHaveBeenCalled();
     expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",
       expect.objectContaining({
@@ -2923,10 +2931,14 @@ describe("poll — reviewing state (async)", () => {
     vi.mocked(getRemoteTrackingSha).mockReturnValue("abc123");
     vi.mocked(getBranchHeadSha).mockReturnValue("pre456");
     vi.mocked(extractReviewVerdict).mockReturnValue("CLEAN");
+    vi.mocked(listUncommittedPaths).mockReturnValue(["build.log"]);
 
     poll("myproject");
 
     expect(extractReviewVerdict).toHaveBeenCalledOnce();
+    expect(addAlert).not.toHaveBeenCalledWith(expect.objectContaining({
+      dedupKey: "review-left-dirty:myproject:bold-ash",
+    }));
     // Recovered verdict dispatched through the normal CLEAN path.
     expect(forcePushBranch).toHaveBeenCalled();
     expect(updateWorkerFields).toHaveBeenCalledWith("myproject", "bold-ash",

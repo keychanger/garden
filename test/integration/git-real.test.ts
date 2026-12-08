@@ -707,6 +707,27 @@ describe("listUncommittedPaths (real git)", () => {
     expect(listUncommittedPaths(env.repoPath)?.sort()).toEqual(["README.md", "src/new file.ts", "staged.ts"]);
   });
 
+  it("lists staged edits even when the worktree content has been restored to HEAD", async () => {
+    const { listUncommittedPaths, isWorktreeDirty } = await import("../../src/dashboard/git.js");
+    const readme = path.join(env.repoPath, "README.md");
+    const original = fs.readFileSync(readme);
+    fs.writeFileSync(readme, "staged edit\n");
+    git(env.repoPath, "add", "README.md");
+    fs.writeFileSync(readme, original);
+
+    expect(isWorktreeDirty(env.repoPath)).toBe(true);
+    expect(listUncommittedPaths(env.repoPath)).toEqual(["README.md"]);
+  });
+
+  it("lists a renamed destination without treating its old name as another status record", async () => {
+    const { listUncommittedPaths } = await import("../../src/dashboard/git.js");
+    const renamed = "renamed -> file\n.md";
+    git(env.repoPath, "mv", "README.md", renamed);
+    fs.writeFileSync(path.join(env.repoPath, "untracked.txt"), "new\n");
+
+    expect(listUncommittedPaths(env.repoPath)).toEqual([renamed, "untracked.txt"]);
+  });
+
   it("returns null when the path is not a git worktree", async () => {
     const { listUncommittedPaths } = await import("../../src/dashboard/git.js");
     expect(listUncommittedPaths(path.join(env.home, "missing"))).toBeNull();

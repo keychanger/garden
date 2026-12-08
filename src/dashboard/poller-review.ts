@@ -448,8 +448,6 @@ export function handleReviewing(
     return true;
   }
 
-  alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
-
   // Reviewer output is unparseable. If the tail matches an Anthropic API
   // error (5xx / 429 / overloaded_error / rate_limit_error) AND the reviewer
   // didn't commit anything (head not advanced past preReviewSha), treat it as
@@ -497,6 +495,7 @@ export function handleReviewing(
   if (transientSource !== null && !reviewerAdvanced) {
     const resetHint = core.quotaLimitResetHint(transientSource);
     if (resetHint !== null) {
+      alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
       // A FOREIGN reviewer's quota is a multi-day subscription window — waiting
       // it out would wedge the whole project's merge pipeline. Fall back to the
       // first-party Opus safety net immediately (operator decision 2026-07-16).
@@ -518,6 +517,7 @@ export function handleReviewing(
     && core.isTransientError(transientSource)
     && !reviewerAdvanced
   ) {
+    alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
     return handleTransientReviewFailure(
       projectName, projectPath, entry, transientSource, effectiveReviewerHarness,
     );
@@ -530,6 +530,7 @@ export function handleReviewing(
   // output, a Codex stderr sidecar included, keeps the unparseable path: a fast
   // exit that says why (a config or auth error) will not clear by waiting.
   if (transientSource === null && !reviewerAdvanced && reviewEndedAtLaunch(entry)) {
+    alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
     return handleTransientReviewFailure(
       projectName, projectPath, entry, "", effectiveReviewerHarness,
     );
@@ -561,6 +562,7 @@ export function handleReviewing(
       data: { project: projectName },
     });
   }
+  alertIfReviewerLeftTreeDirty(projectName, entry, wtPath);
   return handleUnparseableReview(projectName, projectPath, entry, effectiveReviewerHarness, transientSource);
 }
 

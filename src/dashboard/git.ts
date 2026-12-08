@@ -1189,14 +1189,20 @@ export function isWorktreeDirty(wtPath: string): boolean | null {
   }
 }
 
-// Every path with uncommitted changes: tracked files that differ from HEAD,
-// staged or not, and untracked files that are not gitignored (the set
-// isWorktreeDirty's `git status --porcelain` sees). Null when git fails.
+// Use the same status as the launch gate: a diff against HEAD misses staged
+// edits whose unstaged reversal leaves the worktree content equal to HEAD.
 export function listUncommittedPaths(wtPath: string): string[] | null {
   try {
-    const tracked = nameList(wtPath, ["diff", "--name-only", "-z", "HEAD"]);
-    const untracked = nameList(wtPath, ["ls-files", "--others", "--exclude-standard", "-z"]);
-    return [...new Set([...tracked, ...untracked])];
+    const records = nameList(wtPath, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+    const paths: string[] = [];
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i]!;
+      paths.push(record.slice(3));
+      // In -z format a rename/copy's destination comes first, followed by
+      // its old path in a separate record with no status prefix.
+      if (/[RC]/.test(record.slice(0, 2))) i++;
+    }
+    return paths;
   } catch {
     return null;
   }
