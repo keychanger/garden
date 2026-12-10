@@ -158,6 +158,11 @@ pane, whatever garden grants.
   opt-in key.
 - A Codex reviewer should run these tests like any other. It already can; the
   open work on Codex is confinement, not access.
+- Phases 1 and 2 go out now as their own tasks. They are security fixes and
+  do not wait on this feature.
+- Phase 3 waits for a Claude Code pty setting: the grant is not built while
+  it would only pay off on Codex seats. The operator asks upstream for the
+  setting.
 
 ## Options considered
 
@@ -237,7 +242,8 @@ Recommendation: fix the two security items, ship A for Codex, ask for
    and the rename bend. Deliverable: a settings test, and the `claude-denywrite`
    arm's rows against the real settings shape (`/tmp` allowed, the socket
    directory denied beneath it).
-3. **The grant, for every worker.** The directory, the settings entries on
+3. **The grant, for every worker.** Not started until phase 5 has an answer.
+   The directory, the settings entries on
    both harnesses, `TMUX_TMPDIR`, cleanup, relocation of the explicit test
    socket paths, and a test that builds the settings and asserts the
    directory is the only socket entry. Deliverable: `garden checks` in a new
@@ -256,10 +262,3 @@ Recommendation: fix the two security items, ship A for Codex, ask for
    create its session with no client attached, what a stub agent has to
    answer for a worker row to look alive, and how much of `~/.garden` a
    throwaway `HOME` has to contain.
-
-## Open questions for the operator
-
-- Phases 1 and 2 are security fixes with no dependency on this feature.
-  Should they go out now as their own tasks?
-- Is it worth building phase 3 while it only pays off on Codex seats, or
-  should it wait for the Claude Code pty setting?
