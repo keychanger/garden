@@ -3,7 +3,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { describe, it, expect, vi } from "vitest";
-import { buildSandboxConfig } from "../src/dashboard/sandbox.js";
+import { buildSandboxConfig, liveTmuxSocketDir } from "../src/dashboard/sandbox.js";
 
 describe("buildSandboxConfig", () => {
   it("enables sandbox with auto-allow for bash", () => {
@@ -56,15 +56,50 @@ describe("buildSandboxConfig", () => {
         path.join(worktrees, "*", "config.worktree"),
         path.join(worktrees, "*", "commondir"),
         path.join(worktrees, "*", "gitdir"),
+        liveTmuxSocketDir(),
       ]);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("denies no writes when the project path is not a git repository", () => {
+  it("denies no git-dir writes when the project path is not a git repository", () => {
     const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
-    expect(cfg.filesystem.denyWrite).toBeUndefined();
+    expect(cfg.filesystem.denyWrite).toEqual([liveTmuxSocketDir()]);
+  });
+
+  it("denies writes to the live tmux server's socket directory under the writable /tmp", () => {
+    // A worker can write /tmp, so without this it could delete the dashboard's
+    // socket or move it somewhere it may connect.
+    vi.stubEnv("TMUX_TMPDIR", "");
+    try {
+      const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
+      const dir = path.join(fs.realpathSync("/tmp"), `tmux-${os.userInfo().uid}`);
+      expect(cfg.filesystem.denyWrite).toContain(dir);
+      expect(cfg.filesystem.allowWrite).toContain(fs.realpathSync("/tmp"));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("follows TMUX_TMPDIR and names the socket directory by its resolved path", () => {
+    // Seatbelt matches resolved paths, so a symlinked TMUX_TMPDIR (like
+    // macOS's /tmp -> /private/tmp) must be denied under its target.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "garden-tmux-tmpdir-"));
+    const target = path.join(root, "target");
+    const alias = path.join(root, "alias");
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, alias);
+    vi.stubEnv("TMUX_TMPDIR", alias);
+    try {
+      const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
+      expect(cfg.filesystem.denyWrite).toEqual([
+        path.join(fs.realpathSync(target), `tmux-${os.userInfo().uid}`),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("enables local test servers only for projects that opt in", () => {

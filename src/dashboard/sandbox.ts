@@ -145,11 +145,19 @@ export function buildSandboxConfig(opts: {
   // config.worktree. Garden's own git in that worktree runs unsandboxed (the
   // poller's fetch, a hook's git status) and would run it. A glob, so worktrees
   // added after this session started are covered too.
+  const denyWrite: string[] = [];
   const commonDir = getGitCommonDir(opts.project.path);
   if (commonDir) {
     const root = realpathOr(commonDir);
-    sandbox.filesystem.denyWrite = WORKTREE_ADMIN_FILES.map(file => path.join(root, "worktrees", "*", file));
+    denyWrite.push(...WORKTREE_ADMIN_FILES.map(file => path.join(root, "worktrees", "*", file)));
   }
+
+  // /tmp is writable, and the live dashboard's tmux socket sits beneath it.
+  // The sandbox refuses a connection to the socket but not a write, so a
+  // worker could delete it (cutting every new tmux client, garden's included,
+  // off from the server) or rename it into a directory where it may connect.
+  denyWrite.push(liveTmuxSocketDir());
+  sandbox.filesystem.denyWrite = denyWrite;
 
   // Opt-in credential read-deny (default off; see ProjectConfig.sandboxDenyCredentials).
   // Emit both the purpose-built credentials guard and filesystem.denyRead so the
@@ -162,6 +170,17 @@ export function buildSandboxConfig(opts: {
   }
 
   return sandbox;
+}
+
+// tmux's own rule for the default socket directory: $TMUX_TMPDIR, else /tmp,
+// then tmux-<uid>, resolved through symlinks. Seatbelt matches the resolved
+// path, so on macOS the rule must name /private/tmp, not /tmp. Read from
+// garden's environment, which is the environment the dashboard server was
+// started from (headless launches rebuild this per launch, unsandboxed). The
+// directory may not exist yet; the rule then also stops a worker creating it.
+export function liveTmuxSocketDir(): string {
+  const base = realpathOr(process.env.TMUX_TMPDIR || "/tmp");
+  return realpathOr(path.join(base, `tmux-${os.userInfo().uid}`));
 }
 
 function realpathOr(p: string): string {

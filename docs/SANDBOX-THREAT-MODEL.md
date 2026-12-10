@@ -80,6 +80,19 @@ reads or runs.
   `<main>/.git/worktrees/*/{config.worktree,commondir,gitdir}`, which cover worktrees
   created after the session started. Claude Code applies the globs fully on macOS and
   warns that Linux support for them is partial.
+- **The live tmux socket's directory.** `/tmp` is writable and the dashboard's tmux
+  socket lives under it, at `/private/tmp/tmux-<uid>/default` on macOS. The sandbox
+  refuses a connection to that socket but not a write beside it, so a worker could delete
+  the socket file, after which no new tmux client, garden's included, reaches the server,
+  or rename it into a directory where a later socket grant would let it connect.
+  `buildSandboxConfig` adds the directory to `filesystem.denyWrite`, derived by tmux's
+  own rule (`$TMUX_TMPDIR`, else `/tmp`, then `tmux-<uid>`) and resolved through
+  symlinks, because Seatbelt matches the resolved path. Probed on 2026-12-10 (Claude Code
+  2.1.341, tmux 3.7c) against a throwaway server in the shipped shape, the parent in
+  `allowWrite` and only the socket directory denied beneath it: creating a file in it,
+  renaming the socket out, renaming the directory itself and deleting the socket were all
+  refused, while writes elsewhere under the parent and in `/tmp` worked
+  (`docs/future/drive-the-dashboard-spike/denywrite-real-shape.sh`).
 - **Reads of worker-controlled files.** Garden never follows a path the worker controls
   from an unsandboxed process. The review prompt's documentation, test-file and spec
   inputs are read as committed regular-file blobs at HEAD (`readCommittedFiles` in
@@ -223,12 +236,11 @@ reads or runs.
   sandbox denied the same connection. Scoping it needs a Codex permission profile with a
   unix-socket allow-list in place of the legacy flags, not yet tried:
   `docs/future/DRIVE-THE-DASHBOARD.md` has the measurements and the scripts.
-- **A claude-code worker can delete or move the live tmux socket.** `/tmp` is in every
-  worker's `allowWrite` and the socket lives under it, so a worker can remove the socket
-  file, after which no new tmux client, garden's included, reaches the server. It cannot
-  connect to it. A
-  `denyWrite` entry on the socket's directory refused both operations in the same
-  2026-12-10 probe; it is not applied yet.
+- **The tmux socket write-deny is claude-code only, and new launches only.** A Codex
+  worker can still delete or move the live tmux socket: its legacy sandbox flags have no
+  deny rule. A claude-code worker already running when the deny shipped keeps the
+  settings it launched with, without the entry, until it is bounced or recreated;
+  headless launches rebuild their settings every launch and have it at once.
 - **A Codex reviewer runs with no sandbox at all.** `buildHeadlessCommand`
   (`src/dashboard/harness/codex-core.ts`) invokes `codex exec
   --dangerously-bypass-approvals-and-sandbox`, so a Codex reviewer/resolver/ci-fix agent

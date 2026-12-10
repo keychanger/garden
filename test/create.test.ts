@@ -308,11 +308,11 @@ describe("claude-code adapter installRuntimeConfig", () => {
     process.argv[1] = "/usr/local/bin/garden";
     vi.mocked(getGitCommonDir).mockReturnValueOnce("/repo/myproject/.git");
     claudeCodeAdapter.installRuntimeConfig("/repo/myproject", { path: "/repo/myproject" });
-    expect(JSON.parse(settingsJsonContent()).sandbox.filesystem.denyWrite).toEqual([
+    expect(JSON.parse(settingsJsonContent()).sandbox.filesystem.denyWrite).toEqual(expect.arrayContaining([
       "/repo/myproject/.git/worktrees/*/config.worktree",
       "/repo/myproject/.git/worktrees/*/commondir",
       "/repo/myproject/.git/worktrees/*/gitdir",
-    ]);
+    ]));
   });
 
   it("launches workers on Claude Code's fullscreen renderer", () => {
