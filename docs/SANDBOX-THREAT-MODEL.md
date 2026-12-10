@@ -65,6 +65,13 @@ reads or runs.
   as was the ssh agent's socket; `git push` over ssh, `npm install`, every writable root,
   `/tmp` and pty allocation still worked. `test/integration/codex-sandbox-git.real.test.ts`
   applies the generated flags with `codex sandbox` and fails if a connect succeeds.
+  Codex merges its config layers key by key, so a `features.network_proxy` entry in
+  `$CODEX_HOME/config.toml`, `/etc/codex/config.toml`, or a `.codex/config.toml` in the
+  worktree or above it (every garden worktree is a trusted project) would re-grant a
+  socket or host on top of garden's flags; both the user and the repo layer were
+  confirmed to on 2026-12-10. The launch therefore refuses to start Codex while any of
+  those files mentions `network_proxy`, naming the file (`guardInheritedNetworkConfig`
+  in `codex-core.ts`, checked in the pane at the directory Codex starts in).
 - **Git-hook isolation.** Worker hooks are installed with `core.hooksPath` in
   `--worktree` scope under `extensions.worktreeConfig` (`scopeHooksPathToWorktree` in
   `src/dashboard/git.ts`). Before this, a worker's hooksPath leaked into the shared
@@ -220,6 +227,10 @@ reads or runs.
     A Codex release that drops it, or stops applying it in the legacy `-s` mode,
     reopens any host and any unix socket without an error at launch; the real
     integration test above is what notices.
+  - **Config layers the launch check does not read** — macOS-managed and enterprise
+    (cloud-bundle) Codex config, and a `network_proxy` key spelled with TOML escapes,
+    can still widen the socket and host lists without tripping the check. The first are
+    administrator-owned; the second needs write access to one of the checked files.
   - **A broad git-dir write grant** — the worker gets the shared git common dir
     (`<main>/.git`) writable so it can commit/push from a linked worktree, plus the
     worktree's own `<main>/.git/worktrees/<name>` by exact path (Codex 0.160+ protects

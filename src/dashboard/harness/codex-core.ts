@@ -121,6 +121,8 @@ export function codexStderrSidecar(resultFile: string): string {
 //     proxy keys apply in this legacy `-s` mode (codex-rs core
 //     config/network_config.rs at rust-v0.163.0). The feature is marked
 //     experimental upstream; docs/SANDBOX-THREAT-MODEL.md records the probes.
+//     These tables only add to the lower config layers' (see
+//     guardInheritedNetworkConfig).
 //   - writable_roots — garden's shared extra roots beyond cwd + /tmp. Mirrors
 //     the HOME-based entries of sandbox.ts DEFAULT_ALLOW_WRITE (npm/cache/
 //     registry writes during checks), the resolved beads store for an intake
@@ -170,6 +172,33 @@ function codexSandboxFlags(
     + ` -c ${shellEscape("sandbox_workspace_write.network_access=true")}`
     + ` -c ${shellEscape(rootsToml)}`
     + proxy.map(toml => ` -c ${shellEscape(toml)}`).join("");
+}
+
+// Codex deep-merges its config layers key by key, so the `-c` tables above add
+// to whatever a lower layer set and cannot remove it: a `features.network_proxy`
+// entry in $CODEX_HOME/config.toml, /etc/codex/config.toml, or a `.codex/
+// config.toml` in the worktree or above it (a trusted project's, which every
+// garden worktree is) re-grants a unix socket or a host outside garden's lists.
+// Both confirmed against codex 0.163.0. So the launch refuses to start Codex
+// while any of those files mentions network_proxy. It runs in the pane, at the
+// directory Codex starts in, because a fresh worker's command is built before
+// its worktree exists. One brace group, so the bootstrap's `|| true` covers it
+// under `set -e`. Not covered: macOS-managed and enterprise config layers, and
+// a key spelled with TOML escapes (docs/SANDBOX-THREAT-MODEL.md).
+const CODEX_INHERITED_NETWORK_SCAN = [
+  "gcb=",
+  `for gcf in "\${CODEX_HOME:-$HOME/.codex}/config.toml" /etc/codex/config.toml; do grep -qs network_proxy "$gcf" && gcb=$gcf; done`,
+  "gcd=$PWD",
+  `while [ -z "$gcb" ]; do grep -qs network_proxy "$gcd/.codex/config.toml" && gcb=$gcd/.codex/config.toml; [ "$gcd" = / ] && break; gcd=$(dirname "$gcd"); done`,
+].join("; ");
+
+const CODEX_INHERITED_NETWORK_REFUSAL =
+  `printf 'garden: not starting Codex: %s sets features.network_proxy keys. Codex merges them into the `
+  + `worker sandbox and launch flags cannot remove them, so they would widen its unix socket and host `
+  + `allow-lists. Remove them to launch this worker.\\n' "$gcb" >&2; false`;
+
+function guardInheritedNetworkConfig(launch: string): string {
+  return `{ ${CODEX_INHERITED_NETWORK_SCAN}; if [ -n "$gcb" ]; then ${CODEX_INHERITED_NETWORK_REFUSAL}; else ${launch}; fi; }`;
 }
 
 // Codex's status line, pinned to the items garden wants on every worker pane:
@@ -337,9 +366,9 @@ export const codexCore: HarnessCore = {
     const sandbox = codexSandboxFlags(plan.runtimeProject, opts.worktreeGitDirs, opts.egressDomains);
     const hooks = codexHookFlags(resolveHookRunner());
     const flags = `${trust} ${sandbox} ${hooks}${modelFlag}${effortFlag}${codexStatusLineFlag()}${CODEX_PROJECT_DOC_FLAG}`;
-    return opts.resume
+    return guardInheritedNetworkConfig(opts.resume
       ? `${plan.envPrefix}codex resume ${shellEscape(opts.sessionId)} ${flags}`
-      : `${plan.envPrefix}codex ${flags}`;
+      : `${plan.envPrefix}codex ${flags}`);
   },
 
   // Headless one-shot (reviewer/resolver/ci-fix) — the spike-verified path.

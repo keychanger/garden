@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type {
   HeadlessLaunchPlan,
@@ -486,6 +486,74 @@ describe("codex adapter dialect", () => {
       launchPlan: workerPlan("codex", { runtimeProject: { path: "/repo", sandboxAllowLocalBinding: true } }),
     });
     expect(binding).toContain("-c features.network_proxy.allow_local_binding=true");
+  });
+
+  // Codex merges config layers, so a lower layer's features.network_proxy keys
+  // survive garden's `-c` tables and can re-grant sockets and hosts. The launch
+  // runs here, through sh, with a stub on PATH standing in for codex.
+  describe("refuses to start Codex while a config layer sets network_proxy", () => {
+    let tmp: string;
+    let codexHome: string;
+    let project: string;
+    let stubDir: string;
+
+    beforeEach(() => {
+      tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "codex-guard-")));
+      codexHome = path.join(tmp, "codexhome");
+      project = path.join(tmp, "repo", "worktree");
+      stubDir = path.join(tmp, "bin");
+      for (const dir of [codexHome, project, stubDir]) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(stubDir, "codex"), "#!/bin/sh\necho launched\n", { mode: 0o755 });
+    });
+    afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+    const launch = async (resume: boolean, wrap = (cmd: string) => cmd) => {
+      const { getHarnessCore } = await importCore();
+      const cmd = getHarnessCore("codex").buildAgentCommand({
+        sessionId: resume ? "019f-abc" : "", resume, contextFile: "/ignored", settingsFile: "/ignored",
+        launchPlan: workerPlan("codex"),
+      });
+      return spawnSync("sh", ["-c", wrap(cmd)], {
+        cwd: project, encoding: "utf-8",
+        env: { ...process.env, CODEX_HOME: codexHome, PATH: `${stubDir}:${process.env.PATH}` },
+      });
+    };
+
+    it("starts Codex when no layer mentions it, fresh and resumed", async () => {
+      fs.writeFileSync(path.join(codexHome, "config.toml"), 'model = "gpt-6-astra"\n[projects."/x"]\ntrust_level = "trusted"\n');
+      for (const resume of [false, true]) {
+        const result = await launch(resume);
+        expect(result.stdout).toContain("launched");
+        expect(result.status).toBe(0);
+      }
+    });
+
+    it("refuses on the CODEX_HOME config, naming the file", async () => {
+      const conf = path.join(codexHome, "config.toml");
+      fs.writeFileSync(conf, '[features.network_proxy.unix_sockets]\n"/private/tmp/tmux-501" = "allow"\n');
+      for (const resume of [false, true]) {
+        const result = await launch(resume);
+        expect(result.stdout).not.toContain("launched");
+        expect(result.stderr).toContain(`garden: not starting Codex: ${conf} sets features.network_proxy keys`);
+        expect(result.status).not.toBe(0);
+      }
+    });
+
+    it("refuses on a .codex/config.toml in the start directory or above it", async () => {
+      fs.mkdirSync(path.join(tmp, "repo", ".codex"));
+      const conf = path.join(tmp, "repo", ".codex", "config.toml");
+      fs.writeFileSync(conf, '[features]\nnetwork_proxy = { domains = { "example.com" = "allow" } }\n');
+      const result = await launch(false);
+      expect(result.stdout).not.toContain("launched");
+      expect(result.stderr).toContain(conf);
+    });
+
+    it("leaves the bootstrap running after a refusal under set -e", async () => {
+      fs.writeFileSync(path.join(codexHome, "config.toml"), "[features.network_proxy]\nenabled = true\n");
+      const result = await launch(false, cmd => `set -e; ${cmd} || true; echo bootstrap-continues`);
+      expect(result.stdout).toContain("bootstrap-continues");
+      expect(result.stdout).not.toContain("launched");
+    });
   });
 
   it("adds the worktree's git dirs to the sandbox writable roots", async () => {
