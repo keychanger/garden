@@ -548,6 +548,21 @@ describe("codex adapter dialect", () => {
       expect(result.stderr).toContain(conf);
     });
 
+    it("checks the physical parents when the start directory is reached through a symlink", async () => {
+      const { shellEscape } = await import("../src/dashboard/tmux.js");
+      const alias = path.join(tmp, "linked worktree");
+      fs.symlinkSync(project, alias);
+      fs.mkdirSync(path.join(tmp, "repo", ".codex"));
+      const conf = path.join(tmp, "repo", ".codex", "config.toml");
+      fs.writeFileSync(conf, '[features.network_proxy.unix_sockets]\n"/private/tmp/probe.sock" = "allow"\n');
+      for (const resume of [false, true]) {
+        const result = await launch(resume, cmd => `cd ${shellEscape(alias)} && ${cmd}`);
+        expect(result.stdout).not.toContain("launched");
+        expect(result.stderr).toContain(conf);
+        expect(result.status).not.toBe(0);
+      }
+    });
+
     it("leaves the bootstrap running after a refusal under set -e", async () => {
       fs.writeFileSync(path.join(codexHome, "config.toml"), "[features.network_proxy]\nenabled = true\n");
       const result = await launch(false, cmd => `set -e; ${cmd} || true; echo bootstrap-continues`);

@@ -182,13 +182,15 @@ function codexSandboxFlags(
 // Both confirmed against codex 0.163.0. So the launch refuses to start Codex
 // while any of those files mentions network_proxy. It runs in the pane, at the
 // directory Codex starts in, because a fresh worker's command is built before
-// its worktree exists. One brace group, so the bootstrap's `|| true` covers it
+// its worktree exists. Use the physical cwd: Codex loads its parents even when
+// the shell's PWD names a symlink whose logical parents have no config.
+// One brace group, so the bootstrap's `|| true` covers it
 // under `set -e`. Not covered: macOS-managed and enterprise config layers, and
 // a key spelled with TOML escapes (docs/SANDBOX-THREAT-MODEL.md).
 const CODEX_INHERITED_NETWORK_SCAN = [
   "gcb=",
   `for gcf in "\${CODEX_HOME:-$HOME/.codex}/config.toml" /etc/codex/config.toml; do grep -qs network_proxy "$gcf" && gcb=$gcf; done`,
-  "gcd=$PWD",
+  "gcd=$(pwd -P)",
   `while [ -z "$gcb" ]; do grep -qs network_proxy "$gcd/.codex/config.toml" && gcb=$gcd/.codex/config.toml; [ "$gcd" = / ] && break; gcd=$(dirname "$gcd"); done`,
 ].join("; ");
 

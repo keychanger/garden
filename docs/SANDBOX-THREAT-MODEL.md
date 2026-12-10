@@ -69,9 +69,11 @@ reads or runs.
   `$CODEX_HOME/config.toml`, `/etc/codex/config.toml`, or a `.codex/config.toml` in the
   worktree or above it (every garden worktree is a trusted project) would re-grant a
   socket or host on top of garden's flags; both the user and the repo layer were
-  confirmed to on 2026-12-10. The launch therefore refuses to start Codex while any of
-  those files mentions `network_proxy`, naming the file (`guardInheritedNetworkConfig`
+  confirmed to widen the lists on 2026-12-10. The launch therefore refuses to start
+  Codex while any of those files mentions `network_proxy`, naming the file (`guardInheritedNetworkConfig`
   in `codex-core.ts`, checked in the pane at the directory Codex starts in).
+  The scan follows the physical cwd and its parents, as Codex does: a logical
+  `$PWD` reached through a symlink can otherwise hide a parent config from the check.
 - **Git-hook isolation.** Worker hooks are installed with `core.hooksPath` in
   `--worktree` scope under `extensions.worktreeConfig` (`scopeHooksPathToWorktree` in
   `src/dashboard/git.ts`). Before this, a worker's hooksPath leaked into the shared
