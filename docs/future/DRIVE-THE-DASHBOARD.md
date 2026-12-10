@@ -1,8 +1,8 @@
 # Driving the dashboard from inside a worker sandbox
 
 > This document lives under `docs/future/` — it describes an unshipped
-> design. Workers must not act on it (nothing grants a sandbox a tmux socket
-> today). See `rules.md` § Specifications and documentation.
+> design. Workers must not act on it (garden does not provision private tmux
+> sockets today). See `rules.md` § Specifications and documentation.
 
 Status: proposal, 2026-12-08; spike run 2026-12-10. Nothing here is built.
 The spike changed the plan: the socket grant works but is not enough on
@@ -79,7 +79,7 @@ Run 2026-12-10 on the operator's machine: tmux 3.7c, Claude Code 2.1.341,
 codex-cli 0.163.0. The scripts are in `drive-the-dashboard-spike/`; `run.sh`
 reruns every arm and must be run outside any sandbox. Each arm starts
 throwaway victim tmux servers on private sockets under
-`~/.cache/garden-tmux-spike`, runs `probe.sh` inside the sandbox under test,
+`~/.cache/garden-tmux-spike.XXXXXX`, runs `probe.sh` inside the sandbox under test,
 and removes everything. Nothing was pointed at the live dashboard.
 
 Each arm has a granted directory, a victim server in a directory the sandbox
@@ -97,7 +97,7 @@ a directory it cannot write.
 | Hard-link a victim socket into the granted directory | link refused | link refused | n/a (already open) |
 | Rename a victim socket in from a writable directory, then connect | **connects** | **connects** | connects |
 | Rename one in from an unwritable directory | refused | refused | refused |
-| Delete a victim socket in a writable directory | deleted | not probed | not probed |
+| Delete a victim socket in a writable directory | deleted | deleted | deleted |
 
 Two more Claude Code arms:
 
@@ -193,8 +193,10 @@ wraps the server in a sandbox of its own with ptys allowed, which means
 garden owning a Seatbelt profile that must stay as tight as Claude Code's.
 Not worth it while the upstream option exists unexposed.
 
-Recommendation: fix the two security items, ship A for Codex, ask for
-`allowPty` upstream, and keep C as the backstop for Claude Code until then.
+The operator's decision supersedes the initial Codex-first recommendation:
+fix the two security items now, ask for `allowPty` upstream, and defer A on
+both harnesses until Claude Code pty support is available and verified.
+Keep C as the backstop for Claude Code until then.
 
 ## Design of A
 
@@ -246,9 +248,9 @@ Recommendation: fix the two security items, ship A for Codex, ask for
    The directory, the settings entries on
    both harnesses, `TMUX_TMPDIR`, cleanup, relocation of the explicit test
    socket paths, and a test that builds the settings and asserts the
-   directory is the only socket entry. Deliverable: `garden checks` in a new
-   Codex worker reports seven fewer skips; in a Claude Code worker the skips
-   remain, for the pty reason.
+   directory is the only socket entry, plus the pty setting verified in
+   phase 5. Deliverable: the seven real-tmux tests run in new workers on
+   both harnesses, using only their private servers.
 4. **Keep the probes as tests.** The spike's rows become real tests that run
    where a sandbox can be applied (they skip inside one, as the Codex sandbox
    tests do), so an upgrade of either harness that changes the semantics

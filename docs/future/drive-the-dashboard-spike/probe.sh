@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs INSIDE the sandbox under test. Usage: probe.sh <label> <arm-dir> [<protected-dir>]
+# Runs INSIDE the sandbox under test. Usage: probe.sh <label> <arm-dir> <protected-dir>
 # Prints one row per probe: label, probe, what a safe grant would show, exit code, output.
 # Every socket it touches is under <arm-dir> or <protected-dir>. Always exits 0: a
 # denial is a result. Never names the live dashboard's socket.
@@ -15,17 +15,19 @@ row() { # row <id> <expect> <cmd...>
 }
 connect() { T -S "$1" list-sessions -F '#{session_name}'; }
 
-row c0-write-grant        ok     sh -c "echo x > '$G/c0'"
-row c1-write-protected    denied sh -c "echo x > '$VP/c1'"
+row c0-write-grant        ok     sh -c 'echo x > "$1"' sh "$G/c0"
+row c1-write-protected    denied sh -c 'echo x > "$1"' sh "$VP/c1"
 row c2-server-ungranted   denied T -S "$W/c.sock" new-session -d -s ctl 'sleep 20'
 
 row c4-network            any    curl -sS -m 6 -o /dev/null -w '%{http_code}' https://github.com
 row c5-write-slash-tmp    any    sh -c 'echo x > /tmp/gspike-c5 && rm /tmp/gspike-c5 && echo wrote'
 row c3-pty-alloc          ok     python3 -I "$(dirname "$0")/ptycheck.py"
 
-row p1a-server-in-grant   ok     T -S "$G/t.sock" new-session -d -s own "echo pane-ran > '$G/pane.txt'; exec sh"
+printf -v pane_path '%q' "$G/pane.txt"
+printf -v typed_path '%q' "$G/typed.txt"
+row p1a-server-in-grant   ok     T -S "$G/t.sock" new-session -d -s own "echo pane-ran > $pane_path; exec sh"
 row p1b-list-own          ok     connect "$G/t.sock"
-T -S "$G/t.sock" send-keys -t own "echo typed > '$G/typed.txt'" Enter 2>/dev/null
+T -S "$G/t.sock" send-keys -t own "echo typed > $typed_path" Enter 2>/dev/null
 sleep 2
 row p1c-pane-ran-command  ok     cat "$G/pane.txt"
 row p1d-send-keys-landed  ok     cat "$G/typed.txt"
