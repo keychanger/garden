@@ -214,6 +214,21 @@ reads or runs.
     validation that Codex's `writable_roots` supports the required granularity and that
     commit/push still work — until then, treat Codex workers as **do not run on untrusted
     repo content**.
+- **A Codex worker can connect to any unix socket, the dashboard's tmux server
+  included.** With `network_access=true`, Codex's Seatbelt policy allows bind and connect
+  on every unix socket path, even one in a directory the worker cannot write. A
+  connection to the live tmux server is `run-shell` as the operator, outside the sandbox.
+  Demonstrated on 2026-12-10 against a throwaway tmux server only, with `codex exec`
+  under the flags `codexSandboxFlags` builds (codex-cli 0.163.0); the claude-code
+  sandbox denied the same connection. Scoping it needs a Codex permission profile with a
+  unix-socket allow-list in place of the legacy flags, not yet tried:
+  `docs/future/DRIVE-THE-DASHBOARD.md` has the measurements and the scripts.
+- **A claude-code worker can delete or move the live tmux socket.** `/tmp` is in every
+  worker's `allowWrite` and the socket lives under it, so a worker can remove the socket
+  file, after which no new tmux client, garden's included, reaches the server. It cannot
+  connect to it. A
+  `denyWrite` entry on the socket's directory refused both operations in the same
+  2026-12-10 probe; it is not applied yet.
 - **A Codex reviewer runs with no sandbox at all.** `buildHeadlessCommand`
   (`src/dashboard/harness/codex-core.ts`) invokes `codex exec
   --dangerously-bypass-approvals-and-sandbox`, so a Codex reviewer/resolver/ci-fix agent
