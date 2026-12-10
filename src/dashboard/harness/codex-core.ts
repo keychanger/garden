@@ -103,10 +103,24 @@ export function codexStderrSidecar(resultFile: string): string {
 // blocks on a prompt. Garden layers on:
 //   - network_access=true — a worker must `git push` to origin. Verified
 //     against codex 0.142.5: macOS Seatbelt honors this (the older
-//     openai/codex#10390 silent-ignore bug is fixed). Codex network is
-//     boolean — no per-domain allowlist — so garden's Claude-side domain
-//     allowlist (sandbox.ts) maps to "on"; filesystem confinement to the
-//     worktree is what the sandbox actually enforces for a Codex worker.
+//     openai/codex#10390 silent-ignore bug is fixed).
+//   - the managed network proxy (features.network_proxy). On its own,
+//     network_access=true is Seatbelt's bare `(allow network-outbound)`, which
+//     also lets a sandboxed command connect to ANY unix socket by path: the
+//     live dashboard's tmux server included, and a connection to it is
+//     run-shell as the operator, outside the sandbox (measured 2026-12-10,
+//     codex 0.163.0, against throwaway servers). With the proxy on, Seatbelt
+//     allows outbound only to the proxy's loopback ports and to unix sockets
+//     under `unix_sockets` (empty: none; nothing in garden needs one), and
+//     the proxy admits only the hosts in garden's sandbox domain list
+//     (egressDomains, the same list as Claude Code's allowedDomains). Codex
+//     points HTTP(S)_PROXY / ALL_PROXY at it and sets GIT_SSH_COMMAND to tunnel
+//     ssh through its SOCKS5 listener, so an ssh push still works; the ssh
+//     agent socket does not, so ssh uses the key files. Loopback binding
+//     follows the project's sandboxAllowLocalBinding, as on Claude Code. The
+//     proxy keys apply in this legacy `-s` mode (codex-rs core
+//     config/network_config.rs at rust-v0.163.0). The feature is marked
+//     experimental upstream; docs/SANDBOX-THREAT-MODEL.md records the probes.
 //   - writable_roots — garden's shared extra roots beyond cwd + /tmp. Mirrors
 //     the HOME-based entries of sandbox.ts DEFAULT_ALLOW_WRITE (npm/cache/
 //     registry writes during checks), the resolved beads store for an intake
@@ -129,6 +143,7 @@ export function codexStderrSidecar(resultFile: string): string {
 function codexSandboxFlags(
   project: AgentCommandOptions["launchPlan"]["runtimeProject"],
   worktreeGitDirs: string[] = [],
+  egressDomains: string[] = [],
 ): string {
   const home = process.env.HOME || os.homedir();
   const writableRoots = [
@@ -142,9 +157,19 @@ function codexSandboxFlags(
   // validation there lets the hook bundle discard its filesystem closure.
   writableRoots.push(...(project.sandboxWriteRoots ?? []));
   const rootsToml = `sandbox_workspace_write.writable_roots=[${[...new Set(writableRoots)].map(r => JSON.stringify(r)).join(", ")}]`;
+  const domainsToml = `features.network_proxy.domains={${[...new Set(egressDomains)].map(d => `${JSON.stringify(d)}="allow"`).join(", ")}}`;
+  const proxy = [
+    "features.network_proxy.enabled=true",
+    `features.network_proxy.mode="full"`,
+    "features.network_proxy.dangerously_allow_all_unix_sockets=false",
+    "features.network_proxy.unix_sockets={}",
+    `features.network_proxy.allow_local_binding=${project.sandboxAllowLocalBinding === true}`,
+    domainsToml,
+  ];
   return "-s workspace-write -a never"
     + ` -c ${shellEscape("sandbox_workspace_write.network_access=true")}`
-    + ` -c ${shellEscape(rootsToml)}`;
+    + ` -c ${shellEscape(rootsToml)}`
+    + proxy.map(toml => ` -c ${shellEscape(toml)}`).join("");
 }
 
 // Codex's status line, pinned to the items garden wants on every worker pane:
@@ -309,7 +334,7 @@ export const codexCore: HarnessCore = {
       ? ` -c ${shellEscape(`model_reasoning_effort=${plan.effort}`)}`
       : "";
     const trust = "--dangerously-bypass-hook-trust";
-    const sandbox = codexSandboxFlags(plan.runtimeProject, opts.worktreeGitDirs);
+    const sandbox = codexSandboxFlags(plan.runtimeProject, opts.worktreeGitDirs, opts.egressDomains);
     const hooks = codexHookFlags(resolveHookRunner());
     const flags = `${trust} ${sandbox} ${hooks}${modelFlag}${effortFlag}${codexStatusLineFlag()}${CODEX_PROJECT_DOC_FLAG}`;
     return opts.resume

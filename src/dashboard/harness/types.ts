@@ -88,6 +88,11 @@ export interface AgentCommandOptions {
    *  git dir automatically). Absent when the caller has no worktree context
    *  (e.g. the ad-hoc project-dir launch) or the harness does not need it. */
   worktreeGitDirs?: string[];
+  /** The hosts the worker's sandbox may reach (sandbox.ts
+   *  sandboxEgressDomains), for a harness that enforces egress in its launch
+   *  flags (Codex's network proxy). claude-code ignores it: its allowlist is in
+   *  the settings file. Absent means no host is allowed. */
+  egressDomains?: string[];
 }
 
 export interface HeadlessCommandOptions {

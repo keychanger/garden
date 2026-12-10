@@ -351,6 +351,12 @@ describe("codex adapter dialect", () => {
     expect(fresh).toContain("sandbox_workspace_write.network_access=true");
     expect(fresh).toContain("sandbox_workspace_write.writable_roots=[");
     expect(fresh).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    // Network on alone lets a sandboxed command connect to any unix socket,
+    // the live tmux server's included. The managed proxy limits outbound to
+    // its own ports and the (empty) socket allow-list.
+    expect(fresh).toContain("-c features.network_proxy.enabled=true");
+    expect(fresh).toContain("-c features.network_proxy.dangerously_allow_all_unix_sockets=false");
+    expect(fresh).toContain("-c 'features.network_proxy.unix_sockets={}'");
 
     // Pin HOME to assert the writable_roots content, comma-joining, TOML
     // quoting, and shell-escaping the loose toContain above cannot see — the
@@ -382,6 +388,8 @@ describe("codex adapter dialect", () => {
     expect(resume).toContain("codex resume 019f-abc --dangerously-bypass-hook-trust");
     expect(resume).toContain("-s workspace-write");
     expect(resume).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(resume).toContain("-c features.network_proxy.enabled=true");
+    expect(resume).toContain("-c 'features.network_proxy.unix_sockets={}'");
 
     // The status line is pinned on both the fresh launch and the resume: the
     // key replaces Codex's default list wholesale, so the two default items
@@ -452,6 +460,32 @@ describe("codex adapter dialect", () => {
     });
     expect(fresh).toContain(" -c project_doc_max_bytes=1048576");
     expect(resumed).toContain(" -c project_doc_max_bytes=1048576");
+  });
+
+  it("admits only the launch's egress domains through the proxy, and binds loopback only when the project allows it", async () => {
+    const { getHarnessCore } = await importCore();
+    const codex = getHarnessCore("codex");
+    const listed = codex.buildAgentCommand({
+      sessionId: "", resume: false, contextFile: "/ignored", settingsFile: "/ignored",
+      launchPlan: workerPlan("codex"),
+      egressDomains: ["github.com", "*.npmjs.org", "github.com"],
+    });
+    expect(listed).toContain(`-c 'features.network_proxy.domains={"github.com"="allow", "*.npmjs.org"="allow"}'`);
+    expect(listed).toContain("-c features.network_proxy.allow_local_binding=false");
+
+    // No list means no host: the proxy still runs, so sockets stay scoped.
+    const unlisted = codex.buildAgentCommand({
+      sessionId: "", resume: false, contextFile: "/ignored", settingsFile: "/ignored",
+      launchPlan: workerPlan("codex"),
+    });
+    expect(unlisted).toContain("-c features.network_proxy.enabled=true");
+    expect(unlisted).toContain("-c 'features.network_proxy.domains={}'");
+
+    const binding = codex.buildAgentCommand({
+      sessionId: "", resume: false, contextFile: "/ignored", settingsFile: "/ignored",
+      launchPlan: workerPlan("codex", { runtimeProject: { path: "/repo", sandboxAllowLocalBinding: true } }),
+    });
+    expect(binding).toContain("-c features.network_proxy.allow_local_binding=true");
   });
 
   it("adds the worktree's git dirs to the sandbox writable roots", async () => {

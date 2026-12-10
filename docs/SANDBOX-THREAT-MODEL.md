@@ -52,7 +52,19 @@ reads or runs.
   below and in the residuals. Everything else is read-only or denied at the kernel.
 - **Egress allowlist.** Network is restricted to Anthropic, GitHub, npm, the project's
   git remote host, and any per-project `sandboxDomains`. A worker cannot POST to an
-  arbitrary host. (Codex is the exception — see residuals.)
+  arbitrary host. A Codex worker gets the same list through Codex's managed network
+  proxy (`codexSandboxFlags`), which terminates a command that reaches an unlisted host
+  rather than only refusing the request.
+- **Unix sockets.** A worker cannot connect to a unix socket outside its harness's
+  allow-list, so it cannot reach the live tmux server, whose `run-shell` runs as the
+  operator. Claude Code's `allowUnixSockets` is unset; a Codex worker's proxy
+  `unix_sockets` map is empty, and Seatbelt then allows outbound only to the proxy's
+  loopback ports. Measured on 2026-12-10 (codex-cli 0.163.0, tmux 3.7c) against
+  throwaway servers with the spike's `codex-worker-flags` arm: every connect by path,
+  through a symlink, and after renaming a socket into a writable directory was denied,
+  as was the ssh agent's socket; `git push` over ssh, `npm install`, every writable root,
+  `/tmp` and pty allocation still worked. `test/integration/codex-sandbox-git.real.test.ts`
+  applies the generated flags with `codex sandbox` and fails if a connect succeeds.
 - **Git-hook isolation.** Worker hooks are installed with `core.hooksPath` in
   `--worktree` scope under `extensions.worktreeConfig` (`scopeHooksPathToWorktree` in
   `src/dashboard/git.ts`). Before this, a worker's hooksPath leaked into the shared
@@ -203,8 +215,11 @@ reads or runs.
   protected against credential exfiltration by a prompt-injected worker.
 - **Codex workers are less confined than Claude workers.** A Codex worker
   (`--harness codex`, opt-in) uses Codex's `workspace-write` sandbox, which has:
-  - **No per-domain egress** — `network_access` is a boolean; the `sandboxDomains`
-    allowlist is not enforced. A compromised Codex worker can reach any host.
+  - **Egress and socket confinement rest on an experimental Codex feature** — the
+    managed network proxy (`features.network_proxy`) is marked experimental upstream.
+    A Codex release that drops it, or stops applying it in the legacy `-s` mode,
+    reopens any host and any unix socket without an error at launch; the real
+    integration test above is what notices.
   - **A broad git-dir write grant** — the worker gets the shared git common dir
     (`<main>/.git`) writable so it can commit/push from a linked worktree, plus the
     worktree's own `<main>/.git/worktrees/<name>` by exact path (Codex 0.160+ protects
@@ -230,15 +245,6 @@ reads or runs.
     validation that Codex's `writable_roots` supports the required granularity and that
     commit/push still work — until then, treat Codex workers as **do not run on untrusted
     repo content**.
-- **A Codex worker can connect to any unix socket, the dashboard's tmux server
-  included.** With `network_access=true`, Codex's Seatbelt policy allows bind and connect
-  on every unix socket path, even one in a directory the worker cannot write. A
-  connection to the live tmux server is `run-shell` as the operator, outside the sandbox.
-  Demonstrated on 2026-12-10 against a throwaway tmux server only, with `codex exec`
-  under the flags `codexSandboxFlags` builds (codex-cli 0.163.0); the claude-code
-  sandbox denied the same connection. Scoping it needs a Codex permission profile with a
-  unix-socket allow-list in place of the legacy flags, not yet tried:
-  `docs/future/DRIVE-THE-DASHBOARD.md` has the measurements and the scripts.
 - **The tmux socket write-deny is claude-code only, and new launches only.** A Codex
   worker can still delete or move the live tmux socket: its legacy sandbox flags have no
   deny rule. A claude-code worker already running when the deny shipped keeps the

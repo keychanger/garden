@@ -36,7 +36,7 @@ import { installPollTriggerHook, worktreeExists as wtExists, getWorkerBaseBranch
 import { dispatchDelayedContinue } from "./continue.js";
 import { resolveGardenRunner, resolveHookRunner } from "./runner.js";
 import { capturePtyFailure, respawnProbingForkFailure } from "./pty-failure-capture.js";
-import { buildSandboxConfig } from "./sandbox.js";
+import { buildSandboxConfig, sandboxEgressDomains } from "./sandbox.js";
 import {
   DONE_SKILL_CONTENT, DONE_SKILL_DIRNAME, DONE_SKILL_FILENAME,
   BLOCKED_SKILL_CONTENT, BLOCKED_SKILL_DIRNAME, BLOCKED_SKILL_FILENAME,
@@ -642,6 +642,7 @@ export function buildResumeCommand(
   });
   const agentCmd = harness.buildAgentCommand({
     sessionId, resume: true, contextFile, settingsFile: claudeSettingsPath(projectPath), launchPlan,
+    egressDomains: codexEgressDomains(launchPlan),
   });
   const exitHook = `${gardenRunner} dashboard _claude-hook stop 2>/dev/null || true`;
   return `${agentCmd}; ${exitHook}; clear; echo "Worker exited. ⌥x to close, ⌥n for new, ⌥s for shell."; exec $SHELL`;
@@ -745,6 +746,7 @@ export function buildWorktreeWorkerCommand(
     sessionId, resume: false, contextFile, launchPlan,
     settingsFile: claudeSettingsPath(wtPath),
     worktreeGitDirs: codexWorktreeGitDirs(launchPlan.harness, projectPath, wtPath),
+    egressDomains: codexEgressDomains(launchPlan),
   });
   const exitRecord = agentExitedCommand(resolveGardenRunner(), projectName, workerName);
   return `${agentCmd}; ${exitRecord}; ${pollSignalSnippet(projectName)} exec $SHELL`;
@@ -803,6 +805,14 @@ function codexWorktreeGitDirs(harness: string | undefined, projectPath: string, 
   if (harness !== "codex") return undefined;
   const commonDir = getGitCommonDir(projectPath);
   return commonDir ? [commonDir, getWorktreeAdminDir(wtPath, commonDir)] : undefined;
+}
+
+// The hosts a Codex worker's network proxy admits (AgentCommandOptions.egressDomains):
+// the list Claude Code's sandbox gets, from the same project view. Only for the
+// codex harness, which skips the git spawn on the hot claude-code path.
+function codexEgressDomains(launchPlan: WorkerLaunchPlan): string[] | undefined {
+  if (launchPlan.harness !== "codex") return undefined;
+  return sandboxEgressDomains(launchPlan.runtimeProject, getRemoteHost(launchPlan.runtimeProject.path));
 }
 
 // Resolve a ProjectConfig for the harness adapter installRuntimeConfig calls. Callers of buildWorkerCommand
@@ -979,6 +989,7 @@ export function buildWorktreeBootstrapScript(
   const agentCmd = getHarness(launchPlan.harness).buildAgentCommand({
     sessionId, resume: false, contextFile, settingsFile: claudeSettingsPath(wtPath), launchPlan,
     worktreeGitDirs: codexWorktreeGitDirs(launchPlan.harness, projectPath, wtPath),
+    egressDomains: codexEgressDomains(launchPlan),
   });
 
   const base = baseBranch ?? "main";
@@ -1547,6 +1558,7 @@ export function buildWorktreeResumeCommand(
     sessionId, resume: true, contextFile, launchPlan,
     settingsFile: claudeSettingsPath(wtPath),
     worktreeGitDirs: codexWorktreeGitDirs(launchPlan.harness, projectPath, wtPath),
+    egressDomains: codexEgressDomains(launchPlan),
   });
   const exitRecord = agentExitedCommand(gardenRunner, projectName, workerName);
   return `${identityExports} ${claudeCmd}; ${exitRecord}; ${pollSignalSnippet(projectName)} exec $SHELL`;

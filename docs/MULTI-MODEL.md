@@ -772,7 +772,10 @@ project hooks at the repository root), with stdin-JSON payloads mapping onto
 Garden's wire events. `--dangerously-bypass-hook-trust` is mandatory on the
 interactive worker launch for that relay; the headless reviewer omits it and
 fires no worker relay. Rules arrive through `AGENTS.md` (no system-prompt
-flag); Codex enforces its own sandbox (`--sandbox` modes).
+flag); Codex enforces its own sandbox (`--sandbox` modes). Garden turns on
+Codex's managed network proxy for a worker, so its egress follows the same
+domain list as a Claude worker's and it can reach no unix socket
+(`codexSandboxFlags`; measured against codex 0.163.0).
 
 Verified 2026-07-27 (codex 0.144.6): Codex's terminal title is real but
 carries no rolling summary. `[tui].terminal_title` takes a list of item

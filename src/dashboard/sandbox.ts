@@ -85,19 +85,17 @@ const DENIED_CREDENTIAL_PATHS: readonly string[] = [
 // that tell git where its repository is and how it is configured.
 const WORKTREE_ADMIN_FILES: readonly string[] = ["config.worktree", "commondir", "gitdir"];
 
-export function buildSandboxConfig(opts: {
-  worktreePath: string;
-  project: ProjectConfig;
-  remoteHost: string | null;
-}): SandboxConfig {
+// The hosts a sandboxed worker may reach, on either harness: Claude Code's
+// allowedDomains and the Codex network proxy's domain allow-list.
+export function sandboxEgressDomains(project: ProjectConfig, remoteHost: string | null): string[] {
   const domains = new Set<string>(DEFAULT_DOMAINS);
-  if (opts.remoteHost) domains.add(opts.remoteHost);
-  for (const d of opts.project.sandboxDomains ?? []) domains.add(d);
+  if (remoteHost) domains.add(remoteHost);
+  for (const d of project.sandboxDomains ?? []) domains.add(d);
 
   // Workers on a provider need its inference endpoint through the sandbox:
   // the baseUrl host automatically, plus any declared extras (e.g. Ollama
   // Cloud's routing host).
-  const provider = tryResolveProvider(opts.project);
+  const provider = tryResolveProvider(project);
   if (provider) {
     try {
       // URL.hostname brackets IPv6 literals ("[::1]"); the allowlist uses
@@ -106,7 +104,14 @@ export function buildSandboxConfig(opts: {
     } catch { /* validated at resolve; defensive */ }
     for (const d of provider.egressHosts ?? []) domains.add(d);
   }
+  return Array.from(domains);
+}
 
+export function buildSandboxConfig(opts: {
+  worktreePath: string;
+  project: ProjectConfig;
+  remoteHost: string | null;
+}): SandboxConfig {
   const allowWrite = new Set<string>(DEFAULT_ALLOW_WRITE);
   allowWrite.add(opts.worktreePath);
   const slashTmp = fs.realpathSync("/tmp");
@@ -132,7 +137,7 @@ export function buildSandboxConfig(opts: {
       allowWrite: Array.from(allowWrite),
     },
     network: {
-      allowedDomains: Array.from(domains),
+      allowedDomains: sandboxEgressDomains(opts.project, opts.remoteHost),
       allowLocalBinding: opts.project.sandboxAllowLocalBinding === true,
     },
   };

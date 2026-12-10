@@ -256,6 +256,7 @@ import {
   RESUME_RETRY_WINDOW_MS,
 } from "../src/dashboard/create.js";
 import { readRegistry, updateWorkerFields } from "../src/dashboard/registry.js";
+import { resolveWorkerLaunchPlan } from "../src/dashboard/launch-plan.js";
 import { respawnProbingForkFailure } from "../src/dashboard/pty-failure-capture.js";
 import { addAlert } from "../src/dashboard/alerts.js";
 import { dispatchDelayedContinue } from "../src/dashboard/continue.js";
@@ -956,6 +957,29 @@ describe("buildWorktreeWorkerCommand", () => {
   it("includes --rc so worker surfaces in Claude app remote sessions", () => {
     const cmd = buildWorktreeWorkerCommand("myproject", "/repo/myproject", "bold-ash", "bold-ash", "session-123");
     expect(cmd).toContain("--rc");
+  });
+
+  // A Codex worker's egress goes through Codex's network proxy, which admits
+  // only the hosts listed in its launch flags. The list is the one Claude Code's
+  // sandbox gets: garden's defaults, the origin host, the project's own extras.
+  it("gives every Codex launch path the project's sandbox domain list", () => {
+    vi.mocked(tryGetProject).mockReturnValue({ path: "/repo/myproject", sandboxDomains: ["pypi.org"] });
+    const opts = { harness: "codex" };
+    for (const cmd of [
+      buildWorktreeWorkerCommand("myproject", "/repo/myproject", "bold-ash", "bold-ash", "", undefined, opts),
+      buildWorktreeResumeCommand("myproject", "/repo/myproject", "bold-ash", "bold-ash", "019f-abc", undefined, opts),
+      buildResumeCommand("myproject", "/repo/myproject", "019f-abc", resolveWorkerLaunchPlan({
+        project: { path: "/repo/myproject", sandboxDomains: ["pypi.org"] },
+        harness: "codex", workflow: "default", resume: true,
+      })),
+    ]) {
+      expect(cmd).toContain("features.network_proxy.enabled=true");
+      expect(cmd).toContain("features.network_proxy.unix_sockets={}");
+      const domains = cmd.match(/features\.network_proxy\.domains=\{([^}]*)\}/)?.[1] ?? "";
+      expect(domains).toContain('"github.com"="allow"');
+      expect(domains).toContain('"registry.npmjs.org"="allow"');
+      expect(domains).toContain('"pypi.org"="allow"');
+    }
   });
 
   // The per-worker backend (the build member's axis-1 half). These three cases
