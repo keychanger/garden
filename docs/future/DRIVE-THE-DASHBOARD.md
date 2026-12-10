@@ -121,7 +121,8 @@ was read from code, not probed.
 
 ## What the results mean
 
-**1. A Codex worker can reach the live tmux server today.** With
+**1. A Codex worker could reach the live tmux server** (fixed by phase 1,
+below; the table's last column is the flags before it). With
 `network_access=true`, Codex's sandbox allows bind and connect on any unix
 socket path, including a socket in a directory the worker cannot write. The
 live dashboard's socket is such a path, and a connection to it is command
@@ -239,6 +240,13 @@ Keep C as the backstop for Claude Code until then.
    `codex-worker-flags` arm of the spike, run under the new flags, is denied
    on every connect-by-path row. Record the residual in
    `docs/SANDBOX-THREAT-MODEL.md` until it lands.
+   Landed 2026-12-10 by the smaller route: the legacy flags plus the managed
+   proxy (`features.network_proxy`, which applies in `-s` mode), not a
+   profile. The `codex-worker-flags` arm now runs those flags and is denied on
+   every connect row; `codex-needs` shows push, install, the writable roots and
+   ptys intact. A Codex worker can therefore no longer start a tmux server
+   anywhere until phase 3 grants it a directory, and it can still delete the
+   live socket: the legacy flags have no write-deny.
 2. **Write-deny the live socket's directory on Claude Code.** One `denyWrite`
    entry built from the live server's socket path. Closes the deletion item
    and the rename bend. Deliverable: a settings test, and the `claude-denywrite`

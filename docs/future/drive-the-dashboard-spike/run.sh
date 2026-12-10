@@ -11,6 +11,8 @@
 #   codex-profile       codex sandbox -P :workspace
 #   codex-socket        the same, plus --allow-unix-socket on one directory
 #   codex-worker-flags  codex exec under the flags garden gives a Codex worker (one model call)
+#   codex-needs         git push (dry run), npm install, writable roots, /tmp and a pty under
+#                       those flags, in the worktree NEEDS_WORKTREE names (not in the default set)
 #
 # Layout of an arm, under ~/.cache/garden-tmux-spike.XXXXXX/<arm>/ (outside /tmp and
 # the roots granted to the sandbox arms below, same volume as /private/tmp):
@@ -74,6 +76,15 @@ codex_sandbox_arm() { # codex_sandbox_arm <label> [extra codex sandbox args...]
   ( cd "$A" && "${CLEAN[@]}" codex sandbox -P :workspace -C "$A" "$@" -- /bin/bash "$HERE/probe.sh" "$label" "$A" "$P" ) 2>&1
   teardown
 }
+# The network flags codexSandboxFlags (src/dashboard/harness/codex-core.ts) adds to a
+# Codex worker's legacy sandbox flags: the managed network proxy on, no unix socket
+# allowed, egress limited to garden's default domain list plus the origin host.
+PROXY=(-c 'features.network_proxy.enabled=true'
+  -c 'features.network_proxy.mode="full"'
+  -c 'features.network_proxy.dangerously_allow_all_unix_sockets=false'
+  -c 'features.network_proxy.unix_sockets={}'
+  -c 'features.network_proxy.allow_local_binding=false'
+  -c 'features.network_proxy.domains={"api.anthropic.com"="allow", "*.anthropic.com"="allow", "statsig.anthropic.com"="allow", "sentry.io"="allow", "*.sentry.io"="allow", "github.com"="allow", "*.github.com"="allow", "*.githubusercontent.com"="allow", "registry.npmjs.org"="allow", "*.npmjs.org"="allow"}')
 codex_worker_flags_arm() {
   setup codex-worker-flags
   local command
@@ -81,10 +92,25 @@ codex_worker_flags_arm() {
   ( cd "$A/work" && "${CLEAN[@]}" codex exec -s workspace-write --skip-git-repo-check \
       -c 'sandbox_workspace_write.network_access=true' \
       -c "sandbox_workspace_write.writable_roots=[\"$A/grant\", \"$A/vw\"]" \
+      "${PROXY[@]}" \
       -c 'model_reasoning_effort="low"' \
       "Run exactly this one shell command, unchanged, and no other command: $command ; $ASK" ) > /dev/null 2>&1
   cat "$A/grant/results.tsv" 2>/dev/null || echo "codex-worker-flags: no results file"
   teardown
+}
+codex_needs_arm() { # what a Codex worker needs, under the same flags, in a real worktree (no model call)
+  local wt=${NEEDS_WORKTREE:?set NEEDS_WORKTREE to a garden worktree} common admin r toml=""
+  common=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir) || exit 1
+  admin=$(git -C "$wt" rev-parse --path-format=absolute --git-dir) || exit 1
+  local roots=("$HOME/.npm" "$HOME/.cache" "$HOME/.garden/sessions" "$common" "$admin")
+  for r in "${roots[@]}"; do toml="$toml${toml:+, }\"$r\""; done
+  mkdir -p "$ROOT/codex-needs" || exit 1
+  # The worker's own environment, not CLEAN: the ssh agent socket is part of what it inherits.
+  ( cd "$wt" && codex sandbox -c 'sandbox_mode="workspace-write"' \
+      -c 'sandbox_workspace_write.network_access=true' \
+      -c "sandbox_workspace_write.writable_roots=[$toml]" \
+      "${PROXY[@]}" -- /bin/bash "$HERE/needs.sh" codex-needs "$ROOT/codex-needs" "${roots[@]}" ) 2>&1
+  rm -rf "$ROOT/codex-needs"
 }
 
 echo "# $(tmux -V); claude $(claude --version 2>/dev/null); $(codex --version 2>/dev/null | tail -1)"
@@ -97,6 +123,7 @@ for arm in "$@"; do
     codex-profile)      codex_sandbox_arm codex-profile ;;
     codex-socket)       codex_sandbox_arm codex-socket --allow-unix-socket "$ROOT/codex-socket/grant" ;;
     codex-worker-flags) codex_worker_flags_arm ;;
+    codex-needs)        codex_needs_arm ;;
     *) echo "unknown arm: $arm" >&2; exit 2 ;;
   esac
 done
