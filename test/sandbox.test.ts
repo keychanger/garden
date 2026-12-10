@@ -71,6 +71,7 @@ describe("buildSandboxConfig", () => {
   it("denies writes to the live tmux server's socket directory under the writable /tmp", () => {
     // A worker can write /tmp, so without this it could delete the dashboard's
     // socket or move it somewhere it may connect.
+    vi.stubEnv("TMUX", "");
     vi.stubEnv("TMUX_TMPDIR", "");
     try {
       const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
@@ -90,12 +91,30 @@ describe("buildSandboxConfig", () => {
     const alias = path.join(root, "alias");
     fs.mkdirSync(target);
     fs.symlinkSync(target, alias);
+    vi.stubEnv("TMUX", "");
     vi.stubEnv("TMUX_TMPDIR", alias);
     try {
       const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
       expect(cfg.filesystem.denyWrite).toEqual([
         path.join(fs.realpathSync(target), `tmux-${os.userInfo().uid}`),
       ]);
+    } finally {
+      vi.unstubAllEnvs();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("protects the inherited tmux socket directory even when TMUX_TMPDIR names another server", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "garden-inherited-tmux-"));
+    const target = path.join(root, "server,with-comma");
+    const alias = path.join(root, "alias");
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, alias);
+    vi.stubEnv("TMUX", `${alias}/default,1234,0`);
+    vi.stubEnv("TMUX_TMPDIR", root);
+    try {
+      const cfg = buildSandboxConfig({ worktreePath: "/wt", project: { path: "/repo" }, remoteHost: null });
+      expect(cfg.filesystem.denyWrite).toEqual([fs.realpathSync(target)]);
     } finally {
       vi.unstubAllEnvs();
       fs.rmSync(root, { recursive: true, force: true });

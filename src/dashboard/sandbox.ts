@@ -172,13 +172,13 @@ export function buildSandboxConfig(opts: {
   return sandbox;
 }
 
-// tmux's own rule for the default socket directory: $TMUX_TMPDIR, else /tmp,
-// then tmux-<uid>, resolved through symlinks. Seatbelt matches the resolved
-// path, so on macOS the rule must name /private/tmp, not /tmp. Read from
-// garden's environment, which is the environment the dashboard server was
-// started from (headless launches rebuild this per launch, unsandboxed). The
+// Garden's tmux calls inherit TMUX, which selects a server ahead of
+// TMUX_TMPDIR. Outside tmux, use its default directory rule instead.
+// Seatbelt matches resolved paths, including /private/tmp on macOS. The
 // directory may not exist yet; the rule then also stops a worker creating it.
 export function liveTmuxSocketDir(): string {
+  const socket = process.env.TMUX?.match(/^(.*),\d+,\d+$/s)?.[1];
+  if (socket && path.isAbsolute(socket)) return realpathOr(path.dirname(socket));
   const base = realpathOr(process.env.TMUX_TMPDIR || "/tmp");
   return realpathOr(path.join(base, `tmux-${os.userInfo().uid}`));
 }

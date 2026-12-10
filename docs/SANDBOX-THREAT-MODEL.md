@@ -81,18 +81,21 @@ reads or runs.
   created after the session started. Claude Code applies the globs fully on macOS and
   warns that Linux support for them is partial.
 - **The live tmux socket's directory.** `/tmp` is writable and the dashboard's tmux
-  socket lives under it, at `/private/tmp/tmux-<uid>/default` on macOS. The sandbox
+  socket normally lives under it, at `/private/tmp/tmux-<uid>/default` on macOS. The sandbox
   refuses a connection to that socket but not a write beside it, so a worker could delete
   the socket file, after which no new tmux client, garden's included, reaches the server,
   or rename it into a directory where a later socket grant would let it connect.
-  `buildSandboxConfig` adds the directory to `filesystem.denyWrite`, derived by tmux's
-  own rule (`$TMUX_TMPDIR`, else `/tmp`, then `tmux-<uid>`) and resolved through
+  `buildSandboxConfig` adds the directory to `filesystem.denyWrite`, following the
+  socket in `$TMUX` when present, as Garden's tmux calls do. Outside tmux it uses
+  the default rule (`$TMUX_TMPDIR`, else `/tmp`, then `tmux-<uid>`), resolved through
   symlinks, because Seatbelt matches the resolved path. Probed on 2026-12-10 (Claude Code
   2.1.341, tmux 3.7c) against a throwaway server in the shipped shape, the parent in
   `allowWrite` and only the socket directory denied beneath it: creating a file in it,
   renaming the socket out, renaming the directory itself and deleting the socket were all
   refused, while writes elsewhere under the parent and in `/tmp` worked
   (`docs/future/drive-the-dashboard-spike/denywrite-real-shape.sh`).
+  A custom socket should have a dedicated directory: the deny covers its whole
+  parent directory, so a socket directly in `/tmp` makes `/tmp` read-only too.
 - **Reads of worker-controlled files.** Garden never follows a path the worker controls
   from an unsandboxed process. The review prompt's documentation, test-file and spec
   inputs are read as committed regular-file blobs at HEAD (`readCommittedFiles` in
