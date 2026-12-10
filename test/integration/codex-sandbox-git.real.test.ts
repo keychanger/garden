@@ -1,6 +1,7 @@
 // A Codex worker must be able to stage and commit in its linked worktree under
 // the sandbox garden generates for it, and must still be denied an unrelated
-// path. The launch settings are taken from the real fresh and resume command
+// path and any unix socket (the live dashboard's tmux server is one: a
+// connection to it runs commands as the operator). The launch settings are taken from the real fresh and resume command
 // builders, then applied by the installed `codex sandbox` — Codex's own policy
 // code, not a reimplementation of it.
 //
@@ -14,6 +15,7 @@
 // not inside a worker). The command-builder assertions always run.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -23,13 +25,14 @@ function git(cwd: string, ...args: string[]) {
   return spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8" });
 }
 
-// The `-c` values the generated launch passes to Codex. shellEscape renders
-// each as a single-quoted literal, and none of these TOML values holds a quote.
+// The sandbox `-c` values the generated launch passes to Codex. shellEscape
+// leaves a value of only safe characters bare and single-quotes the rest, and
+// none of these TOML values holds a quote of its own.
 function sandboxOverrides(command: string): string[] {
   expect(command).toContain("-s workspace-write -a never");
-  return [...command.matchAll(/-c '([^']*)'/g)]
-    .map(m => m[1])
-    .filter(v => v.startsWith("sandbox_workspace_write."));
+  return [...command.matchAll(/-c (?:'([^']*)'|([^\s']+))/g)]
+    .map(m => m[1] ?? m[2])
+    .filter(v => v.startsWith("sandbox_workspace_write.") || v.startsWith("features.network_proxy."));
 }
 
 describe("codex worker sandbox: git in a linked worktree", () => {
@@ -84,12 +87,15 @@ describe("codex worker sandbox: git in a linked worktree", () => {
       "sandbox_workspace_write.exclude_slash_tmp=true",
     ];
     return spawnSync("codex", [
-      "sandbox", "-C", wt, ...config.flatMap(c => ["-c", c]), "--", "/bin/sh", "-c", script,
-    ], { encoding: "utf-8", env: { ...process.env, CODEX_HOME: codexHome }, timeout: 60_000 });
+      "sandbox", ...config.flatMap(c => ["-c", c]), "--", "/bin/sh", "-c", script,
+    ], { cwd: wt, encoding: "utf-8", env: { ...process.env, CODEX_HOME: codexHome }, timeout: 60_000 });
   }
 
   const probeHome = fs.mkdtempSync(path.join(os.tmpdir(), "codex-probe-"));
-  const probe = spawnSync("codex", ["sandbox", "-C", os.tmpdir(), "--", "/usr/bin/true"], {
+  // The working directory is the process's: from 0.163.0 `codex sandbox -C`
+  // requires a permission profile, and a failing probe skips every leg.
+  const probe = spawnSync("codex", ["sandbox", "--", "/usr/bin/true"], {
+    cwd: os.tmpdir(),
     encoding: "utf-8",
     env: { ...process.env, CODEX_HOME: probeHome },
     timeout: 60_000,
@@ -111,6 +117,25 @@ describe("codex worker sandbox: git in a linked worktree", () => {
       const result = runSandboxed(pick(), `echo leaked > ${target}`);
       expect(result.status).not.toBe(0);
       expect(fs.existsSync(target)).toBe(false);
+    });
+
+    // The socket listens in a directory the sandbox cannot write, as the live
+    // tmux socket does. The same connect from outside the sandbox succeeds, so
+    // the denial is the sandbox's.
+    it.skipIf(!sandboxAvailable)(`denies a unix socket connect under the ${label} launch sandbox`, async () => {
+      const sock = path.join(outside, `${label}.sock`);
+      const server = net.createServer(conn => conn.end());
+      await new Promise<void>(resolve => server.listen(sock, resolve));
+      try {
+        const connect = `import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); print("connected")`;
+        const direct = spawnSync("python3", ["-c", connect, sock], { encoding: "utf-8", timeout: 30_000 });
+        expect(direct.stdout).toContain("connected");
+        const result = runSandboxed(pick(), `python3 -c '${connect}' ${sock}`);
+        expect(result.stdout).not.toContain("connected");
+        expect(result.stderr).toContain("Operation not permitted");
+      } finally {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+      }
     });
   }
 });
